@@ -9,11 +9,29 @@ import httpx
 import pytest
 
 from dispute_casework import corpus_build
-from dispute_casework.corpus import SNAPSHOT_DIR, verified_manifest
-from dispute_casework.corpus_build import embed_corpus, fetch
+from dispute_casework.corpus import (
+    HTML,
+    PART,
+    SNAPSHOT_DIR,
+    XML,
+    chunk_contents,
+    read_corpus,
+    sha256,
+    verified_manifest,
+)
+from dispute_casework.corpus_build import (
+    chunks_jsonl,
+    corpus_chunks,
+    embed_corpus,
+    fetch,
+)
 from dispute_casework.database import DatabaseSettings
+from dispute_casework.ecfr import parse_part
 from dispute_casework.foundry import FoundrySettings
-from dispute_casework.procedures import PROCEDURES_DIR
+from dispute_casework.procedures import PROCEDURES_DIR, read_procedures
+
+SETTINGS = FoundrySettings(endpoint="https://unused", key="k")
+REPOSITORY = Path(__file__).parents[1]
 
 
 def ecfr(renderer_status: int) -> httpx.MockTransport:
@@ -64,16 +82,13 @@ def test_interrupted_embed_leaves_the_snapshot_matching_its_manifest(
     directory = tmp_path / "snapshot"
     shutil.copytree(SNAPSHOT_DIR, directory)
     monkeypatch.setattr(
-        corpus_build, "chunk_contents", lambda paragraphs: [p.text for p in paragraphs]
-    )
-    monkeypatch.setattr(
         corpus_build, "embed", Mock(side_effect=RuntimeError("interrupted"))
     )
+    target = tmp_path / "format-2"
     with pytest.raises(RuntimeError, match="interrupted"):
-        embed_corpus(
-            directory, FoundrySettings(endpoint="https://unused", key="k"), tmp_path
-        )
+        embed_corpus(directory, target, SETTINGS, PROCEDURES_DIR, "2")
     verified_manifest(directory)
+    assert not target.exists()
 
 
 def test_load_command_reads_database_url_from_the_environment(
@@ -110,9 +125,7 @@ def test_embed_refuses_a_source_file_the_manifest_does_not_list(
     procedures = tmp_path / "procedures"
     procedures.mkdir()
     with pytest.raises(ValueError, match=f"{unlisted} has no sha256"):
-        embed_corpus(
-            directory, FoundrySettings(endpoint="https://unused", key="k"), procedures
-        )
+        embed_corpus(directory, tmp_path / "format-2", SETTINGS, procedures, "2")
     parse.assert_not_called()
     embed.assert_not_called()
 
@@ -136,7 +149,99 @@ def test_embed_refuses_a_procedure_that_has_not_been_reviewed(
     embed = Mock(return_value=[])
     monkeypatch.setattr(corpus_build, "embed", embed)
     with pytest.raises(ValueError, match="procedures not yet reviewed"):
-        embed_corpus(
-            directory, FoundrySettings(endpoint="https://unused", key="k"), procedures
-        )
+        embed_corpus(directory, tmp_path / "format-2", SETTINGS, procedures, "2")
     embed.assert_not_called()
+
+
+def zero_vectors(settings: FoundrySettings, texts: list[str]) -> list[list[float]]:
+    return [[0.0] * 1536 for _ in texts]
+
+
+@pytest.mark.parametrize("content_format", ["1", "2"])
+def test_embed_writes_the_content_format_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content_format: str
+) -> None:
+    monkeypatch.setattr(corpus_build, "embed", zero_vectors)
+    target = tmp_path / f"format-{content_format}"
+    embed_corpus(SNAPSHOT_DIR, target, SETTINGS, PROCEDURES_DIR, content_format)
+    paragraphs = parse_part(
+        (SNAPSHOT_DIR / XML).read_bytes(), (SNAPSHOT_DIR / HTML).read_bytes()
+    )
+    for procedure in read_procedures(
+        PROCEDURES_DIR, {paragraph.paragraph_id for paragraph in paragraphs}
+    ):
+        paragraphs += procedure.paragraphs(PART)
+    manifest, chunks, _ = read_corpus(target)
+    assert manifest["content_format_version"] == content_format
+    assert [chunk["content"] for chunk in chunks] == chunk_contents(
+        paragraphs, content_format
+    )
+
+
+def test_format_1_through_the_command_keeps_the_step_2_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(corpus_build, "embed", zero_vectors)
+    embed_corpus(SNAPSHOT_DIR, tmp_path / "format-1", SETTINGS, PROCEDURES_DIR, "1")
+    _, step_2, _ = read_corpus(SNAPSHOT_DIR)
+    _, format_1, _ = read_corpus(tmp_path / "format-1")
+    assert [
+        chunk["content"]
+        for chunk in format_1
+        if chunk["source"] in ("regulation", "commentary")
+    ] == [chunk["content"] for chunk in step_2]
+
+
+def test_embed_leaves_the_source_snapshot_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "snapshot"
+    shutil.copytree(SNAPSHOT_DIR, source)
+    before = {path.name: sha256(path) for path in source.iterdir()}
+    monkeypatch.setattr(corpus_build, "embed", zero_vectors)
+    embed_corpus(source, tmp_path / "format-2", SETTINGS, PROCEDURES_DIR, "2")
+    monkeypatch.setattr(
+        corpus_build,
+        "embed",
+        Mock(side_effect=AssertionError("embedded for the source snapshot")),
+    )
+    with pytest.raises(ValueError, match="is the source snapshot"):
+        embed_corpus(source, source / ".", SETTINGS, PROCEDURES_DIR, "2")
+    assert {path.name: sha256(path) for path in source.iterdir()} == before
+
+
+def test_embed_command_writes_the_named_format_into_the_named_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FOUNDRY_ENDPOINT", "https://unused")
+    monkeypatch.setattr(sys, "argv", ["corpus_build", "embed", "1", "out/format-1"])
+    embed = Mock()
+    monkeypatch.setattr(corpus_build, "embed_corpus", embed)
+    corpus_build.main()
+    embed.assert_called_once_with(
+        SNAPSHOT_DIR,
+        Path("out/format-1"),
+        FoundrySettings(endpoint="https://unused"),
+        PROCEDURES_DIR,
+        "1",
+    )
+
+
+ARMS = sorted(
+    path.parent
+    for path in (REPOSITORY / "corpus/ecfr").rglob("manifest.json")
+    if json.loads(path.read_text(encoding="utf-8"))["parser_version"] == "2"
+)
+
+
+@pytest.mark.parametrize(
+    "directory", ARMS, ids=[str(arm.relative_to(REPOSITORY)) for arm in ARMS]
+)
+def test_every_committed_arm_is_its_recorded_content_format(directory: Path) -> None:
+    manifest = verified_manifest(directory)
+    chunks, _ = corpus_chunks(
+        directory, PROCEDURES_DIR, manifest["content_format_version"]
+    )
+    assert (directory / "chunks.jsonl").read_text(encoding="utf-8") == chunks_jsonl(
+        chunks
+    )

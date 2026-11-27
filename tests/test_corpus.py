@@ -414,7 +414,10 @@ def test_load_refuses_chunk_counts_other_than_the_manifests(tmp_path: Path) -> N
 
 
 def test_the_embedding_version_is_the_deployed_and_the_recorded_one() -> None:
-    manifest, _, _ = read_corpus(SNAPSHOT_DIR)
+    manifests = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in (REPOSITORY / "corpus/ecfr").rglob("manifest.json")
+    ]
     deployments = (REPOSITORY / "infra/foundry/main.tf").read_text(encoding="utf-8")
     (deployed,) = re.findall(
         rf'"{EMBEDDING_DEPLOYMENT}"\s*=\s*{{[^}}]*version\s*=\s*"([^"]+)"', deployments
@@ -425,7 +428,8 @@ def test_the_embedding_version_is_the_deployed_and_the_recorded_one() -> None:
         / "test_embed_returns_one_1536_dimension_vector_per_text.yaml"
     ).read_text(encoding="utf-8")
     served = re.findall(r"x-ms-served-model:\n\s+- (\S+)", cassette)
-    assert manifest["embedding"]["deployment_version"] == deployed
+    assert manifests
+    assert {m["embedding"]["deployment_version"] for m in manifests} == {deployed}
     assert EMBEDDING_DEPLOYMENT_VERSION == deployed
     assert served and set(served) == {f"{EMBEDDING_DEPLOYMENT}-{deployed}"}
 
