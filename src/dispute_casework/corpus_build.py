@@ -28,6 +28,7 @@ from dispute_casework.corpus import (
     XML,
     chunk_content,
     load,
+    require_listed,
     sha256,
     verified_manifest,
 )
@@ -83,6 +84,7 @@ def fetch(directory: Path) -> None:
 
 def embed_corpus(directory: Path, settings: FoundrySettings) -> None:
     manifest = verified_manifest(directory)
+    require_listed(manifest, XML, HTML)
     paragraphs = parse_part(
         (directory / XML).read_bytes(), (directory / HTML).read_bytes()
     )

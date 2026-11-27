@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
@@ -7,6 +8,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from langchain_postgres import PGVectorStore
 
@@ -20,9 +22,12 @@ from dispute_casework.corpus import (
     sha256,
     verified_manifest,
 )
+from dispute_casework.corpus_build import EMBEDDING_DEPLOYMENT_VERSION
 from dispute_casework.database import TIERS, DatabaseSettings, connect
 from dispute_casework.ecfr import Paragraph, parse_part
-from dispute_casework.foundry import FoundrySettings
+from dispute_casework.foundry import EMBEDDING_DEPLOYMENT, FoundrySettings
+
+REPOSITORY = Path(__file__).parents[1]
 
 
 def test_chunk_content_is_id_then_heading_path_then_text() -> None:
@@ -217,14 +222,29 @@ def test_activation_is_refused_when_the_loaded_rows_differ_from_the_manifest(
     loader_grant: Callable[[], AbstractContextManager[None]],
     settings: FoundrySettings,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     before = {tier: tier_rows(database, tier) for tier in TIERS}
-    directory = snapshot_copy(tmp_path, "miscounted")
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    manifest["chunks"]["commentary"] += 1
-    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    with loader_grant(), pytest.raises(ValueError, match="differ from the manifest"):
-        load(database, directory, settings)
+    insert = PGVectorStore.add_embeddings
+
+    def insert_all_but_one(
+        self: PGVectorStore, texts: list[str], embeddings: list[list[float]], **kw: Any
+    ) -> list[str]:
+        return insert(
+            self,
+            texts=texts[1:],
+            embeddings=embeddings[1:],
+            metadatas=kw["metadatas"][1:],
+            ids=kw["ids"][1:],
+        )
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PGVectorStore, "add_embeddings", insert_all_but_one)
+        with (
+            loader_grant(),
+            pytest.raises(ValueError, match="differ from the manifest"),
+        ):
+            load(database, snapshot_copy(tmp_path, "one row withheld"), settings)
     assert {tier: tier_rows(database, tier) for tier in TIERS} == before
 
 
@@ -249,3 +269,77 @@ def test_a_new_snapshot_replaces_the_old_one_and_a_repeat_changes_nothing(
             ).fetchall()
         assert per_snapshot == [(sha256(directory / "manifest.json"), 1742)]
         assert active == [(sha256(directory / "manifest.json"),)]
+
+
+def edited_copy(tmp_path: Path, edit: Callable[[dict[str, Any]], None]) -> Path:
+    directory = tmp_path / "snapshot"
+    shutil.copytree(SNAPSHOT_DIR, directory)
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    edit(manifest)
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return directory
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("model", "text-embedding-3-small"), ("dimensions", 3072)]
+)
+def test_load_refuses_a_snapshot_embedded_for_another_query_path(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    directory = edited_copy(tmp_path, lambda m: m["embedding"].update({field: value}))
+    database = Mock()
+    with pytest.raises(ValueError, match="queries use text-embedding-3-large at 1536"):
+        load(database, directory, FoundrySettings(endpoint="https://unused", key="k"))
+    assert database.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    "vectors",
+    [
+        np.zeros((1741, 1536), dtype=np.float32),
+        np.zeros((1742, 1536), dtype=np.float64),
+        np.zeros((1742, 3072), dtype=np.float32),
+    ],
+    ids=["one row short", "float64", "wider"],
+)
+def test_load_refuses_a_vector_file_that_does_not_fit_the_chunks(
+    tmp_path: Path, vectors: npt.NDArray[np.generic]
+) -> None:
+    directory = edited_copy(tmp_path, lambda manifest: None)
+    np.save(directory / "embeddings.npy", vectors)
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    manifest["files"]["embeddings.npy"] = sha256(directory / "embeddings.npy")
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    database = Mock()
+    with pytest.raises(ValueError, match="expected float32 \\(1742, 1536\\)"):
+        load(database, directory, FoundrySettings(endpoint="https://unused", key="k"))
+    assert database.mock_calls == []
+
+
+def test_load_refuses_chunk_counts_other_than_the_manifests(tmp_path: Path) -> None:
+    directory = edited_copy(
+        tmp_path, lambda manifest: manifest["chunks"].update({"commentary": 1000})
+    )
+    database = Mock()
+    with pytest.raises(
+        ValueError, match="lists \\{'regulation': 741, 'commentary': 1000"
+    ):
+        load(database, directory, FoundrySettings(endpoint="https://unused", key="k"))
+    assert database.mock_calls == []
+
+
+def test_the_embedding_version_is_the_deployed_and_the_recorded_one() -> None:
+    manifest, _, _ = read_corpus(SNAPSHOT_DIR)
+    deployments = (REPOSITORY / "infra/foundry/main.tf").read_text(encoding="utf-8")
+    (deployed,) = re.findall(
+        rf'"{EMBEDDING_DEPLOYMENT}"\s*=\s*{{[^}}]*version\s*=\s*"([^"]+)"', deployments
+    )
+    cassette = (
+        REPOSITORY
+        / "tests/cassettes/test_retrieve"
+        / "test_embed_returns_one_1536_dimension_vector_per_text.yaml"
+    ).read_text(encoding="utf-8")
+    served = re.findall(r"x-ms-served-model:\n\s+- (\S+)", cassette)
+    assert manifest["embedding"]["deployment_version"] == deployed
+    assert EMBEDDING_DEPLOYMENT_VERSION == deployed
+    assert served and set(served) == {f"{EMBEDDING_DEPLOYMENT}-{deployed}"}

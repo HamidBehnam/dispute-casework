@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import json
 import uuid
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,11 @@ import numpy.typing as npt
 
 from dispute_casework.database import LOADER, DatabaseSettings, connect, engine
 from dispute_casework.ecfr import Paragraph
-from dispute_casework.foundry import FoundrySettings
+from dispute_casework.foundry import (
+    EMBEDDING_DEPLOYMENT,
+    EMBEDDING_DIMENSIONS,
+    FoundrySettings,
+)
 from dispute_casework.retrieval import METADATA_COLUMNS, SCHEMA, TABLE, open_store
 
 SNAPSHOT = "2023-04-19"
@@ -57,18 +62,46 @@ def verified_manifest(directory: Path) -> dict[str, Any]:
     return manifest
 
 
+def require_listed(manifest: dict[str, Any], *names: str) -> None:
+    for name in names:
+        if name not in manifest["files"]:
+            raise ValueError(f"{name} has no sha256 in {MANIFEST}")
+
+
 def read_corpus(
     directory: Path,
 ) -> tuple[dict[str, Any], list[dict[str, str]], npt.NDArray[np.float32]]:
+    """The verified snapshot files, refused unless they match the query path."""
     manifest = verified_manifest(directory)
-    for name in (XML, HTML, CHUNKS, EMBEDDINGS):
-        if name not in manifest["files"]:
-            raise ValueError(f"{name} has no sha256 in {MANIFEST}")
+    require_listed(manifest, XML, HTML, CHUNKS, EMBEDDINGS)
+    embedding = manifest["embedding"]
+    if (embedding["model"], embedding["dimensions"]) != (
+        EMBEDDING_DEPLOYMENT,
+        EMBEDDING_DIMENSIONS,
+    ):
+        raise ValueError(
+            f"{MANIFEST} records {embedding['model']} at {embedding['dimensions']}"
+            f" dimensions; queries use {EMBEDDING_DEPLOYMENT} at {EMBEDDING_DIMENSIONS}"
+        )
     chunks = [
         json.loads(line)
         for line in (directory / CHUNKS).read_text(encoding="utf-8").splitlines()
     ]
-    return manifest, chunks, np.load(directory / EMBEDDINGS)
+    counted = dict(Counter(chunk["source"] for chunk in chunks))
+    if counted != manifest["chunks"]:
+        raise ValueError(
+            f"{CHUNKS} holds {counted}; {MANIFEST} lists {manifest['chunks']}"
+        )
+    vectors = np.load(directory / EMBEDDINGS)
+    if (
+        vectors.shape != (len(chunks), EMBEDDING_DIMENSIONS)
+        or vectors.dtype != np.float32
+    ):
+        raise ValueError(
+            f"{EMBEDDINGS} is {vectors.dtype} {vectors.shape}; expected float32"
+            f" ({len(chunks)}, {EMBEDDING_DIMENSIONS})"
+        )
+    return manifest, chunks, vectors
 
 
 def load(
