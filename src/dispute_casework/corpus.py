@@ -3,6 +3,10 @@
 A snapshot directory holds the part as XML and as rendered HTML, chunks.jsonl,
 embeddings.npy (float32, row-aligned with chunks.jsonl) and manifest.json,
 which records the sha256 of the other four.
+
+A load inserts the snapshot's rows beside the live ones and then makes it the
+active snapshot in one transaction; the tiers see only the active snapshot's
+rows, so a load that stops part way changes nothing they can read.
 """
 
 import asyncio
@@ -70,29 +74,87 @@ def read_corpus(
 def load(
     database: DatabaseSettings, directory: Path, settings: FoundrySettings
 ) -> None:
-    """Replaces the rows of the chunk table with the snapshot's, as the loader role."""
+    """Loads the snapshot as the loader role and makes it the one the tiers see."""
     manifest, chunks, vectors = read_corpus(directory)
-    snapshot = manifest["snapshot"]
-    with connect(database, options=f"-c role={LOADER}", autocommit=True) as connection:
-        connection.execute(f"TRUNCATE {SCHEMA}.{TABLE}")
+    snapshot_id = sha256(directory / MANIFEST)
+    with connect(database, options=f"-c role={LOADER}") as connection:
+        connection.execute(
+            f"INSERT INTO {SCHEMA}.corpus_snapshots (snapshot_id, ecfr_date)"
+            " VALUES (%s, %s) ON CONFLICT (snapshot_id) DO NOTHING",
+            (snapshot_id, manifest["snapshot"]),
+        )
     loader = engine(database, pool_size=1, max_overflow=0, options=f"-c role={LOADER}")
     try:
-        open_store(loader, settings).add_embeddings(
+        store = open_store(loader, settings)
+        store.add_embeddings(
             texts=[chunk["content"] for chunk in chunks],
             embeddings=vectors.tolist(),
             metadatas=[
                 {name: chunk[name] for name in METADATA_COLUMNS if name in chunk}
-                | {"snapshot": date.fromisoformat(snapshot), "access_label": "public"}
+                | {
+                    "snapshot": date.fromisoformat(manifest["snapshot"]),
+                    "access_label": chunk.get("access_label", "public"),
+                    "corpus_snapshot": snapshot_id,
+                }
                 for chunk in chunks
             ],
             ids=[
                 str(
                     uuid.uuid5(
-                        uuid.NAMESPACE_URL, f"{snapshot}:{chunk['paragraph_id']}"
+                        uuid.NAMESPACE_URL, f"{snapshot_id}:{chunk['paragraph_id']}"
                     )
                 )
                 for chunk in chunks
             ],
         )
+        activate(database, snapshot_id, manifest)
+        store.delete(filter={"corpus_snapshot": {"$ne": snapshot_id}})
     finally:
         asyncio.run(loader.close())
+
+
+def activate(
+    database: DatabaseSettings, snapshot_id: str, manifest: dict[str, Any]
+) -> None:
+    """Checks the loaded rows against the manifest and makes the snapshot active."""
+    with connect(database, options=f"-c role={LOADER}") as connection:
+        loaded = dict(
+            connection.execute(
+                f"SELECT source, count(*) FROM {SCHEMA}.{TABLE}"
+                " WHERE corpus_snapshot = %s GROUP BY source",
+                (snapshot_id,),
+            ).fetchall()
+        )
+        if loaded != manifest["chunks"]:
+            raise ValueError(
+                f"loaded rows {loaded} differ from the manifest's {manifest['chunks']}"
+            )
+        for procedure in manifest.get("procedures", []):
+            connection.execute(
+                f"INSERT INTO {SCHEMA}.procedure_versions (procedure_id, version,"
+                " access_label, reviewed_by, reviewed_on, sha256) VALUES"
+                " (%(procedure_id)s, %(version)s, %(access_label)s, %(reviewed_by)s,"
+                " %(reviewed_on)s, %(sha256)s)"
+                " ON CONFLICT (procedure_id, version) DO NOTHING",
+                procedure,
+            )
+            recorded = connection.execute(
+                f"SELECT sha256 FROM {SCHEMA}.procedure_versions"
+                " WHERE procedure_id = %s AND version = %s",
+                (procedure["procedure_id"], procedure["version"]),
+            ).fetchone()
+            if recorded != (procedure["sha256"],):
+                raise ValueError(
+                    f"procedure {procedure['procedure_id']} version"
+                    f" {procedure['version']} was loaded before with other content"
+                )
+        connection.execute(
+            f"UPDATE {SCHEMA}.corpus_snapshots SET active = false"
+            " WHERE active AND snapshot_id <> %s",
+            (snapshot_id,),
+        )
+        connection.execute(
+            f"UPDATE {SCHEMA}.corpus_snapshots SET active = true"
+            " WHERE snapshot_id = %s",
+            (snapshot_id,),
+        )

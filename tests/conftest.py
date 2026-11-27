@@ -10,6 +10,7 @@ os.environ["DEEPEVAL_FILE_SYSTEM"] = "READ_ONLY"
 os.environ["DEEPEVAL_DISABLE_LEGACY_KEYFILE"] = "1"
 os.environ.pop("CONFIDENT_API_KEY", None)
 
+import asyncio
 import hashlib
 import json
 import subprocess
@@ -18,6 +19,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -26,18 +28,21 @@ import jwt
 import psycopg
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from langchain_postgres import PGEngine, PGVectorStore
+from langchain_postgres import Column, PGEngine, PGVectorStore
+from langchain_postgres.v2.hybrid_search_config import HybridSearchConfig
+from langchain_postgres.v2.indexes import DistanceStrategy
 
-from dispute_casework.corpus import SNAPSHOT_DIR, load
+from dispute_casework.corpus import SNAPSHOT_DIR, load, read_corpus
 from dispute_casework.database import (
     CONNECTION_LIMIT,
     LOADER,
     DatabaseSettings,
+    engine,
     tier_engines,
 )
-from dispute_casework.foundry import FoundrySettings
+from dispute_casework.foundry import FoundrySettings, embeddings
 from dispute_casework.identity import IdentitySettings, issuer
-from dispute_casework.retrieval import open_store
+from dispute_casework.retrieval import ID_COLUMN, TABLE, hybrid_config, open_store
 
 DATABASE = "dcw"
 SUPERUSER = "postgres"
@@ -56,6 +61,16 @@ MIGRATION_ROLES = [
     "dcw_service",
 ]
 RECORDED_ENDPOINT = "https://ai-dcw-eus2.cognitiveservices.azure.com"
+STEP2_SCHEMA = "step2"
+STEP2_METADATA_COLUMNS = [
+    "paragraph_id",
+    "part",
+    "section",
+    "source",
+    "legal_status",
+    "snapshot",
+    "access_label",
+]
 
 
 def url(login: str) -> str:
@@ -210,6 +225,110 @@ def store(
     with loader_grant():
         load(database, SNAPSHOT_DIR, settings)
     return open_store(engines["tier_full"], settings)
+
+
+def step2_store_for(store_engine: PGEngine, settings: FoundrySettings) -> PGVectorStore:
+    """The store configuration of the step-2 run, on its table in STEP2_SCHEMA."""
+    return PGVectorStore.create_sync(
+        store_engine,
+        embeddings(settings),
+        TABLE,
+        schema_name=STEP2_SCHEMA,
+        id_column=ID_COLUMN,
+        metadata_columns=STEP2_METADATA_COLUMNS,
+        distance_strategy=DistanceStrategy.COSINE_DISTANCE,
+        hybrid_search_config=hybrid_config(""),
+    )
+
+
+@pytest.fixture(scope="session")
+def step2_store(
+    database: DatabaseSettings,
+    runner: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    engines: dict[str, PGEngine],
+    settings: FoundrySettings,
+) -> PGVectorStore:
+    """The step-2 corpus on the table layout it was recorded on, read through tier_full.
+
+    The vendor's searches order tied rows as Postgres returns them, which
+    depends on how the rows lie in the table; a wider row moves them. The
+    recorded exit run is replayed on revision 0002's columns, created and
+    loaded as that run's were, so that its results file stays what it produced.
+    """
+    with psycopg.connect(url(RUNNER), autocommit=True) as connection:
+        connection.execute(f"CREATE SCHEMA {STEP2_SCHEMA} AUTHORIZATION corpus_owner")
+    runner_engine = engine(runner, pool_size=1, max_overflow=0)
+    try:
+        runner_engine.init_vectorstore_table(
+            TABLE,
+            1536,
+            schema_name=STEP2_SCHEMA,
+            id_column=ID_COLUMN,
+            metadata_columns=[
+                Column("paragraph_id", "TEXT", nullable=False),
+                Column("part", "TEXT", nullable=False),
+                Column("section", "TEXT", nullable=False),
+                Column("source", "TEXT", nullable=False),
+                Column("legal_status", "TEXT", nullable=False),
+                Column("snapshot", "DATE", nullable=False),
+                Column("access_label", "TEXT", nullable=False),
+            ],
+            store_metadata=False,
+            overwrite_existing=False,
+            hybrid_search_config=HybridSearchConfig(tsv_column="content_tsv"),
+        )
+    finally:
+        asyncio.run(runner_engine.close())
+    table = f"{STEP2_SCHEMA}.{TABLE}"
+    with psycopg.connect(url(RUNNER), autocommit=True) as connection:
+        for statement in (
+            f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY",
+            f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY",
+            f"CREATE POLICY tier_full ON {table} FOR SELECT TO tier_full"
+            " USING (access_label = ANY(ARRAY['public', 'restricted']))",
+            f"CREATE POLICY corpus_loader ON {table} FOR ALL TO corpus_loader"
+            " USING (true) WITH CHECK (true)",
+            f"ALTER TABLE {table} OWNER TO corpus_owner",
+            f"GRANT USAGE ON SCHEMA {STEP2_SCHEMA} TO tier_full, corpus_loader",
+            f"GRANT SELECT, INSERT, UPDATE ON {table} TO corpus_loader",
+            f"GRANT SELECT ON {table} TO tier_full",
+        ):
+            connection.execute(statement)
+    manifest, chunks, vectors = read_corpus(SNAPSHOT_DIR)
+    snapshot = manifest["snapshot"]
+    with loader_grant():
+        loader = engine(
+            database, pool_size=1, max_overflow=0, options=f"-c role={LOADER}"
+        )
+        try:
+            step2_store_for(loader, settings).add_embeddings(
+                texts=[chunk["content"] for chunk in chunks],
+                embeddings=vectors.tolist(),
+                metadatas=[
+                    {
+                        name: chunk[name]
+                        for name in STEP2_METADATA_COLUMNS
+                        if name in chunk
+                    }
+                    | {
+                        "snapshot": date.fromisoformat(snapshot),
+                        "access_label": "public",
+                    }
+                    for chunk in chunks
+                ],
+                ids=[
+                    str(
+                        uuid.uuid5(
+                            uuid.NAMESPACE_URL, f"{snapshot}:{chunk['paragraph_id']}"
+                        )
+                    )
+                    for chunk in chunks
+                ],
+            )
+        finally:
+            asyncio.run(loader.close())
+    return step2_store_for(engines["tier_full"], settings)
 
 
 SIGNING_KID = "test-key"

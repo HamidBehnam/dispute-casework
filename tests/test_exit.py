@@ -358,8 +358,8 @@ def test_scores_come_back_one_per_query_in_order_as_the_metric_computed_them() -
 
 
 @pytest.mark.vcr
-def test_exit_gates(store: PGVectorStore, settings: FoundrySettings) -> None:
-    gated = gate_strata(measure(store, settings, QUERIES))
+def test_exit_gates(step2_store: PGVectorStore, settings: FoundrySettings) -> None:
+    gated = gate_strata(measure(step2_store, settings, QUERIES))
 
     assert (
         sum(outcome.keyword_leg_rows["hybrid_keyword"] > 0 for outcome in gated)
@@ -375,9 +375,9 @@ def test_exit_gates(store: PGVectorStore, settings: FoundrySettings) -> None:
 @pytest.mark.default_cassette("test_exit_gates")
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason=GATE_D_NOT_MET)
 def test_recall_at_5_after_rerank_gate(
-    store: PGVectorStore, settings: FoundrySettings
+    step2_store: PGVectorStore, settings: FoundrySettings
 ) -> None:
-    gated = gate_strata(measure(store, settings, QUERIES))
+    gated = gate_strata(measure(step2_store, settings, QUERIES))
     after_rerank = recall(gated, "hybrid_keyword_rerank", 5)
 
     assert after_rerank >= 0.85
@@ -387,10 +387,12 @@ def test_recall_at_5_after_rerank_gate(
 @pytest.mark.vcr(record_mode="none")
 @pytest.mark.default_cassette("test_exit_gates")
 def test_results_file_is_current(
-    store: PGVectorStore, settings: FoundrySettings, tmp_path: Path
+    step2_store: PGVectorStore, settings: FoundrySettings, tmp_path: Path
 ) -> None:
     generated = (
-        json.dumps(results(measure(store, settings, QUERIES)), indent=2, sort_keys=True)
+        json.dumps(
+            results(measure(step2_store, settings, QUERIES)), indent=2, sort_keys=True
+        )
         + "\n"
     )
     if generated != RESULTS.read_text(encoding="utf-8"):
