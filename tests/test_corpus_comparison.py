@@ -9,25 +9,40 @@ and on the top 5 after rerank.
 """
 
 import json
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
 from statistics import fmean
 from typing import Any
-from unittest.mock import ANY
+from unittest.mock import ANY, patch
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 from langchain_core.documents import Document
 from langchain_postgres import PGEngine, PGVectorStore
+from langchain_postgres.v2.hybrid_search_config import reciprocal_rank_fusion
+from langchain_postgres.v2.indexes import DistanceStrategy
 from scipy.stats import binomtest, bootstrap
 from test_exit import Outcome, Query, cell, paragraph_ids, rank, scores
 from test_rls import EMBEDDING, insert_snapshot
 
+from dispute_casework import retrieval
 from dispute_casework.corpus import SNAPSHOT_DIR, activate, load
-from dispute_casework.database import DatabaseSettings
-from dispute_casework.foundry import FoundrySettings
-from dispute_casework.retrieval import open_store, retrieve
+from dispute_casework.database import DatabaseSettings, connect
+from dispute_casework.foundry import FoundrySettings, reranker
+from dispute_casework.retrieval import (
+    CANDIDATES,
+    LEG_TOP_K,
+    RRF_K,
+    embed,
+    open_store,
+    rerank,
+    retrieve,
+)
 
 FUSED, RERANKED = "hybrid", "hybrid_rerank"
 RERANK_TOP_N = 5
@@ -37,33 +52,92 @@ RESAMPLES = 9999
 SEED = 8
 GATE_STRATA = ("exact-term", "paraphrased", "hierarchical")
 GATE_D_THRESHOLD = 0.85
+TIE_CUTS = (CANDIDATES, RERANK_TOP_N)
+NOT_EVERY_ORDER = (
+    "the check tries the recorded order and two others, not every order; "
+    "a query not listed is not shown insensitive"
+)
+CUT_BY_LIMIT = (
+    "rows tied with the 40th row of this leg may have been cut by the LIMIT "
+    "and are not carried"
+)
+RERANK_NOT_CARRIED = (
+    "the rerank response returns relevance scores for the top 5 only (top_n=5)"
+)
+
+
+@dataclass(frozen=True)
+class ArmOutcome(Outcome):
+    """An outcome with the rows each leg passed to the fusion, in the order received,
+    and the relevance scores of the reranked five."""
+
+    legs: tuple[list[dict[str, Any]], list[dict[str, Any]]] = ([], [])
+    rerank_scores: list[float] = field(default_factory=list)
 
 
 def measure_arm(
     store: PGVectorStore,
-    embed_queries: Callable[[list[str]], list[list[float]]],
+    vectors: list[list[float]],
     rerank: Callable[[str, list[Document], int], list[Document]],
     queries: list[Query],
-) -> list[Outcome]:
-    """The paragraph IDs of the fused twenty and of the reranked five, best first."""
+) -> list[ArmOutcome]:
+    """The paragraph IDs of the fused twenty and of the reranked five, best first,
+    with the rows of both legs and the rerank scores."""
+    responses: list[Any] = []
     outcomes = []
-    for query, vector in zip(
-        queries, embed_queries([query.text for query in queries]), strict=True
+    with (
+        patch.object(
+            retrieval, "reciprocal_rank_fusion", wraps=reciprocal_rank_fusion
+        ) as fusion,
+        patch.object(retrieval, "reranker", side_effect=partial(recording, responses)),
     ):
-        candidates = retrieve(store, vector, query.keywords)
-        reranked = rerank(query.text, candidates, RERANK_TOP_N)
-        outcomes.append(
-            Outcome(
-                query=query,
-                ranked={
-                    FUSED: paragraph_ids(candidates),
-                    RERANKED: paragraph_ids(reranked),
-                },
-                keyword_leg_rows={},
-                dense_leg=[],
+        for query, vector in zip(queries, vectors, strict=True):
+            candidates = retrieve(store, vector, query.keywords)
+            dense, keyword = fusion.call_args.args[:2]
+            responses.clear()
+            reranked = rerank(query.text, candidates, RERANK_TOP_N)
+            outcomes.append(
+                ArmOutcome(
+                    query=query,
+                    ranked={
+                        FUSED: paragraph_ids(candidates),
+                        RERANKED: paragraph_ids(reranked),
+                    },
+                    keyword_leg_rows={},
+                    dense_leg=[],
+                    legs=(leg_rows(dense), leg_rows(keyword)),
+                    rerank_scores=[
+                        result.relevance_score
+                        for response in responses
+                        for result in response.results
+                    ],
+                )
             )
-        )
     return outcomes
+
+
+@dataclass(frozen=True)
+class RecordingReranker:
+    """The rerank client, keeping each response it returns."""
+
+    client: Any
+    responses: list[Any]
+
+    def rerank(self, **request: Any) -> Any:
+        response = self.client.rerank(**request)
+        self.responses.append(response)
+        return response
+
+
+def recording(responses: list[Any], settings: FoundrySettings) -> RecordingReranker:
+    return RecordingReranker(reranker(settings), responses)
+
+
+def leg_rows(rows: Any) -> list[dict[str, Any]]:
+    return [
+        {"paragraph_id": row["paragraph_id"], "distance": row["distance"]}
+        for row in rows
+    ]
 
 
 def paired(x: list[float], y: list[float]) -> dict[str, Any]:
@@ -109,8 +183,9 @@ def mean_difference(
     return np.mean(a - b, axis=axis)
 
 
-def results(arms: dict[str, list[Outcome]]) -> dict[str, Any]:
+def results(measured: dict[str, list[ArmOutcome]]) -> dict[str, Any]:
     """The results file: per-stratum cells, the gates, the reported comparisons."""
+    arms: dict[str, list[Outcome]] = {arm: list(rows) for arm, rows in measured.items()}
     cuts = ((FUSED, 20), (FUSED, 5), (RERANKED, 5))
     recalls = {
         (arm, path, k): scores(outcomes, path, k)
@@ -198,6 +273,11 @@ def results(arms: dict[str, list[Outcome]]) -> dict[str, Any]:
         },
         "ships": ships,
         "default_arm": "N2" if ships else "N1",
+        "ties": {
+            "addition": "reported addition, made before the live run",
+            "statement": NOT_EVERY_ORDER,
+            "arms": {arm: tie_report(outcomes) for arm, outcomes in measured.items()},
+        },
         "queries": [
             {
                 "number": number + 1,
@@ -216,6 +296,111 @@ def results(arms: dict[str, list[Outcome]]) -> dict[str, Any]:
             for number, outcome in enumerate(arms["N1"])
         ],
     }
+
+
+def tie_report(outcomes: list[ArmOutcome]) -> dict[str, Any]:
+    """Per path, the queries whose recall could change under another order of
+    rows with equal scores, as far as the recorded rows show it."""
+    numbered = list(enumerate(outcomes, start=1))
+    sensitive: dict[int, list[dict[str, Any]]] = {k: [] for k in TIE_CUTS}
+    for number, outcome in numbered:
+        for k, recalls in tie_recalls(outcome).items():
+            if len(set(recalls.values())) > 1:
+                sensitive[k].append({"number": number} | recalls)
+    leg_ties = [n for n, outcome in numbered if any(map(leg_has_ties, outcome.legs))]
+    full_legs = [
+        n
+        for n, outcome in numbered
+        if any(len(leg) == LEG_TOP_K for leg in outcome.legs)
+    ]
+    fused_ties = [n for n, outcome in numbered if fused_ties_in_candidates(outcome)]
+    open_candidates = sorted(set(leg_ties) | set(full_legs) | set(fused_ties))
+    return {
+        **{
+            f"{FUSED}_at_{k}": {"tie_sensitive": rows, "count": len(rows)}
+            for k, rows in sensitive.items()
+        },
+        "queries_with_a_leg_tie": len(leg_ties),
+        "full_legs": {"statement": CUT_BY_LIMIT, "queries": full_legs},
+        f"{RERANKED}_at_{RERANK_TOP_N}": {
+            "not carried": RERANK_NOT_CARRIED,
+            "not_determinable": open_candidates,
+            "as_recorded": [n for n, _ in numbered if n not in open_candidates],
+            "ties_within_top_5": [
+                n for n, outcome in numbered if has_ties(outcome.rerank_scores)
+            ],
+        },
+    }
+
+
+def tie_recalls(outcome: ArmOutcome) -> dict[int, dict[str, float]]:
+    """Recall at each cut-off as recorded, and with the expected IDs first and
+    last among the rows of equal score, ranked by the vendor's fusion."""
+    expected = set(outcome.query.expected)
+    reordered = {
+        name: fused_order(outcome.legs, expected, expected_first)
+        for name, expected_first in (("expected_first", True), ("expected_last", False))
+    }
+    return {
+        k: {
+            "recorded": recall_at(outcome.ranked[FUSED], expected, k),
+            **{
+                name: recall_at(order, expected, k) for name, order in reordered.items()
+            },
+        }
+        for k in TIE_CUTS
+    }
+
+
+def fused_order(
+    legs: tuple[list[dict[str, Any]], list[dict[str, Any]]],
+    expected: set[str],
+    expected_first: bool,
+) -> list[str]:
+    def after(row: dict[str, Any]) -> bool:
+        return (row["paragraph_id"] in expected) != expected_first
+
+    # The vendor sorts each leg and the fused list by score with a stable sort,
+    # so rows put in this order beforehand keep it among rows of equal score.
+    dense, keyword = (sorted(leg, key=after) for leg in legs)
+    fused = fused_rows(dense, keyword)
+    return [
+        row["paragraph_id"]
+        for row in sorted(sorted(fused, key=after), key=lambda row: -row["distance"])
+    ]
+
+
+def fused_rows(
+    dense: list[dict[str, Any]], keyword: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    return list(
+        reciprocal_rank_fusion(
+            dense,  # type: ignore[arg-type]
+            keyword,  # type: ignore[arg-type]
+            rrf_k=RRF_K,
+            fetch_top_k=len(dense) + len(keyword),
+            distance_strategy=DistanceStrategy.COSINE_DISTANCE,
+        )
+    )
+
+
+def fused_ties_in_candidates(outcome: ArmOutcome) -> bool:
+    """A group of equal fused score with a row among the candidates and another row."""
+    fused = fused_rows(*outcome.legs)
+    counts = Counter(row["distance"] for row in fused)
+    return any(counts[row["distance"]] > 1 for row in fused[:CANDIDATES])
+
+
+def has_ties(scores: list[float]) -> bool:
+    return len(set(scores)) < len(scores)
+
+
+def leg_has_ties(leg: list[dict[str, Any]]) -> bool:
+    return has_ties([row["distance"] for row in leg])
+
+
+def recall_at(ranked: list[str], expected: set[str], k: int) -> float:
+    return len(expected & set(ranked[:k])) / len(expected)
 
 
 INSTRUMENT_QUERIES = [
@@ -241,7 +426,7 @@ def instrument_arms(
     loader_grant: Callable[[], AbstractContextManager[None]],
     engines: dict[str, PGEngine],
     settings: FoundrySettings,
-) -> Iterator[dict[str, list[Outcome]]]:
+) -> Iterator[dict[str, list[ArmOutcome]]]:
     """Two fixture corpora, each loaded and made active in turn, then measured."""
     measured = {}
     store = open_store(engines["tier_full"], settings)
@@ -251,7 +436,10 @@ def instrument_arms(
             insert_snapshot(database, settings, snapshot_id, rows)
             activate(database, snapshot_id, {"chunks": {"procedure": len(rows)}})
         measured[snapshot_id] = measure_arm(
-            store, EMBEDDING.embed_documents, keep_first, INSTRUMENT_QUERIES
+            store,
+            EMBEDDING.embed_documents([query.text for query in INSTRUMENT_QUERIES]),
+            keep_first,
+            INSTRUMENT_QUERIES,
         )
     yield measured
     with loader_grant():
@@ -259,7 +447,7 @@ def instrument_arms(
 
 
 def test_the_instrument_records_every_outcome(
-    instrument_arms: dict[str, list[Outcome]],
+    instrument_arms: dict[str, list[ArmOutcome]],
 ) -> None:
     x, y = instrument_arms["instrument-x"], instrument_arms["instrument-y"]
     failing = results({"S2": x, "N1": y, "N2": x})
@@ -294,3 +482,132 @@ def test_the_instrument_records_every_outcome(
     assert met["ships"] is True and met["default_arm"] == "N2"
     assert len(failing["queries"]) == 5
     assert failing["arms"]["N1"]["gate_strata"]["hybrid_recall_at_20"]["expected"] == 4
+
+
+def leg(*rows: tuple[str, float]) -> list[dict[str, Any]]:
+    return [{"paragraph_id": pid, "distance": distance} for pid, distance in rows]
+
+
+def constructed(
+    dense: list[dict[str, Any]],
+    keyword: list[dict[str, Any]],
+    rerank_scores: list[float] = [0.9, 0.8, 0.7, 0.6, 0.5],  # noqa: B006
+) -> ArmOutcome:
+    recorded = [row["paragraph_id"] for row in fused_rows(dense, keyword)]
+    return ArmOutcome(
+        query=Query("hierarchical", "constructed", ["E"], "constructed"),
+        ranked={FUSED: recorded[:CANDIDATES], RERANKED: recorded[:RERANK_TOP_N]},
+        keyword_leg_rows={},
+        dense_leg=[],
+        legs=(dense, keyword),
+        rerank_scores=rerank_scores,
+    )
+
+
+def test_the_tie_report_records_each_kind_of_tie() -> None:
+    ranked_down = [(f"k{i}", 1 - 0.01 * i) for i in range(19)]
+    outcomes = [
+        # 1: E ties X at the end of the keyword leg, 21st as recorded, 20th first.
+        constructed(leg(("k0", 0.01)), leg(*ranked_down, ("X", 0.1), ("E", 0.1))),
+        # 2: E only in the dense leg and Z only in the keyword leg, at the same
+        # rank, so their fused scores are equal at positions 20 and 21.
+        constructed(
+            leg(*[(f"a{i}", 0.01 * (i + 1)) for i in range(19)], ("E", 0.5)),
+            leg(*[(f"a{i}", 1 - 0.01 * i) for i in range(19)], ("Z", 0.1)),
+        ),
+        # 3: X and Y tie below E, so E is 19th in every order.
+        constructed(
+            leg(("k0", 0.01)),
+            leg(*ranked_down[:18], ("E", 0.2), ("X", 0.1), ("Y", 0.1)),
+        ),
+        # 4: a dense leg of 40 rows.
+        constructed(
+            leg(*[(f"d{i}", 0.01 * (i + 1)) for i in range(40)]), leg(("d0", 0.9))
+        ),
+        # 5: no tie, and rerank scores tied within the five.
+        constructed(
+            leg(("E", 0.01), ("Q", 0.02)), leg(("E", 0.9)), [0.9, 0.9, 0.5, 0.4, 0.3]
+        ),
+    ]
+    report = tie_report(outcomes)
+    print(json.dumps({"ties": report}, indent=2))
+
+    assert report["hybrid_at_20"]["tie_sensitive"] == [
+        {"number": 1, "recorded": 0.0, "expected_first": 1.0, "expected_last": 0.0},
+        {"number": 2, "recorded": 1.0, "expected_first": 1.0, "expected_last": 0.0},
+    ]
+    assert report["hybrid_at_5"]["tie_sensitive"] == []
+    assert report["queries_with_a_leg_tie"] == 2
+    assert report["full_legs"] == {"statement": CUT_BY_LIMIT, "queries": [4]}
+    assert report["hybrid_rerank_at_5"] == {
+        "not carried": RERANK_NOT_CARRIED,
+        "not_determinable": [1, 2, 3, 4],
+        "as_recorded": [5],
+        "ties_within_top_5": [5],
+    }
+
+
+ARM_DIRECTORIES = {
+    "S2": SNAPSHOT_DIR,
+    "N1": SNAPSHOT_DIR / "content-format-1",
+    "N2": SNAPSHOT_DIR / "content-format-2",
+}
+COMPARISON = Path(__file__).parents[1] / "docs/results/0011-corpus-comparison.json"
+QUERIES_08 = [
+    Query(query["stratum"], query["text"], query["expected"], query["keywords"])
+    for query in json.loads(
+        (Path(__file__).parent / "queries-08.json").read_text(encoding="utf-8")
+    )
+]
+
+
+def emptied(superuser: DatabaseSettings) -> None:
+    """A new, empty chunk table, so that every arm's rows lie in the table as
+    they lay when the run was recorded."""
+    with connect(superuser) as connection:
+        connection.execute("TRUNCATE corpus.chunks")
+
+
+@pytest.fixture
+def compared_arms(
+    database: DatabaseSettings,
+    superuser: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    engines: dict[str, PGEngine],
+    settings: FoundrySettings,
+) -> Iterator[dict[str, list[ArmOutcome]]]:
+    """S2, N1 and N2, each loaded alone into an empty table and measured."""
+    vectors = embed(settings, [query.text for query in QUERIES_08])
+    measured = {}
+    for arm, directory in ARM_DIRECTORIES.items():
+        emptied(superuser)
+        with loader_grant():
+            load(database, directory, settings)
+        measured[arm] = measure_arm(
+            open_store(engines["tier_full"], settings),
+            vectors,
+            partial(rerank, settings),
+            QUERIES_08,
+        )
+    yield measured
+    emptied(superuser)
+    with loader_grant():
+        load(database, SNAPSHOT_DIR, settings)
+
+
+@pytest.mark.skipif(
+    not all(directory.exists() for directory in ARM_DIRECTORIES.values()),
+    reason="the N1 and N2 snapshot directories are written by the embed command",
+)
+@pytest.mark.vcr
+def test_the_comparison_results_file_is_current(
+    compared_arms: dict[str, list[ArmOutcome]], tmp_path: Path
+) -> None:
+    generated = json.dumps(results(compared_arms), indent=2, sort_keys=True) + "\n"
+    if not COMPARISON.exists() or generated != COMPARISON.read_text(encoding="utf-8"):
+        regenerated = tmp_path / COMPARISON.name
+        regenerated.write_text(generated, encoding="utf-8")
+        pytest.fail(
+            f"{COMPARISON} is not what the recorded run produces; "
+            f"the regenerated file is {regenerated}"
+        )
