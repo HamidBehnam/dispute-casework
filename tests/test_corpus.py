@@ -351,6 +351,14 @@ def test_a_new_snapshot_replaces_the_old_one_and_a_repeat_changes_nothing(
         assert active == [(sha256(directory / "manifest.json"),)]
 
 
+@pytest.fixture
+def database_unreached(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A refusal is tested to come before any connection, not to fail at one."""
+    unreached = Mock(side_effect=AssertionError("load reached the database"))
+    monkeypatch.setattr(corpus, "connect", unreached)
+    monkeypatch.setattr(corpus, "engine", unreached)
+
+
 def edited_copy(tmp_path: Path, edit: Callable[[dict[str, Any]], None]) -> Path:
     directory = tmp_path / "snapshot"
     shutil.copytree(SNAPSHOT_DIR, directory)
@@ -363,14 +371,13 @@ def edited_copy(tmp_path: Path, edit: Callable[[dict[str, Any]], None]) -> Path:
 @pytest.mark.parametrize(
     ("field", "value"), [("model", "text-embedding-3-small"), ("dimensions", 3072)]
 )
+@pytest.mark.usefixtures("database_unreached")
 def test_load_refuses_a_snapshot_embedded_for_another_query_path(
     tmp_path: Path, field: str, value: object
 ) -> None:
     directory = edited_copy(tmp_path, lambda m: m["embedding"].update({field: value}))
-    database = Mock()
     with pytest.raises(ValueError, match="queries use text-embedding-3-large at 1536"):
-        load(database, directory, FoundrySettings(endpoint="https://unused", key="k"))
-    assert database.mock_calls == []
+        load(Mock(), directory, FoundrySettings(endpoint="https://unused", key="k"))
 
 
 @pytest.mark.parametrize(
@@ -382,6 +389,7 @@ def test_load_refuses_a_snapshot_embedded_for_another_query_path(
     ],
     ids=["one row short", "float64", "wider"],
 )
+@pytest.mark.usefixtures("database_unreached")
 def test_load_refuses_a_vector_file_that_does_not_fit_the_chunks(
     tmp_path: Path, vectors: npt.NDArray[np.generic]
 ) -> None:
@@ -390,22 +398,19 @@ def test_load_refuses_a_vector_file_that_does_not_fit_the_chunks(
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     manifest["files"]["embeddings.npy"] = sha256(directory / "embeddings.npy")
     (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    database = Mock()
     with pytest.raises(ValueError, match="expected float32 \\(1742, 1536\\)"):
-        load(database, directory, FoundrySettings(endpoint="https://unused", key="k"))
-    assert database.mock_calls == []
+        load(Mock(), directory, FoundrySettings(endpoint="https://unused", key="k"))
 
 
+@pytest.mark.usefixtures("database_unreached")
 def test_load_refuses_chunk_counts_other_than_the_manifests(tmp_path: Path) -> None:
     directory = edited_copy(
         tmp_path, lambda manifest: manifest["chunks"].update({"commentary": 1000})
     )
-    database = Mock()
     with pytest.raises(
         ValueError, match="lists \\{'regulation': 741, 'commentary': 1000"
     ):
-        load(database, directory, FoundrySettings(endpoint="https://unused", key="k"))
-    assert database.mock_calls == []
+        load(Mock(), directory, FoundrySettings(endpoint="https://unused", key="k"))
 
 
 def test_the_embedding_version_is_the_deployed_and_the_recorded_one() -> None:
