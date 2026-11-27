@@ -62,7 +62,9 @@ def test_interrupted_embed_leaves_the_snapshot_matching_its_manifest(
 ) -> None:
     directory = tmp_path / "snapshot"
     shutil.copytree(SNAPSHOT_DIR, directory)
-    monkeypatch.setattr(corpus_build, "chunk_content", lambda paragraph: paragraph.text)
+    monkeypatch.setattr(
+        corpus_build, "chunk_contents", lambda paragraphs: [p.text for p in paragraphs]
+    )
     monkeypatch.setattr(
         corpus_build, "embed", Mock(side_effect=RuntimeError("interrupted"))
     )

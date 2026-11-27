@@ -26,7 +26,7 @@ from dispute_casework.corpus import (
     SNAPSHOT,
     SNAPSHOT_DIR,
     XML,
-    chunk_content,
+    chunk_contents,
     load,
     require_listed,
     sha256,
@@ -95,9 +95,11 @@ def embed_corpus(directory: Path, settings: FoundrySettings) -> None:
             "section": paragraph.section,
             "source": paragraph.source,
             "legal_status": paragraph.legal_status,
-            "content": chunk_content(paragraph),
+            "content": content,
         }
-        for paragraph in paragraphs
+        for paragraph, content in zip(
+            paragraphs, chunk_contents(paragraphs), strict=True
+        )
     ]
     vectors = embed(settings, [chunk["content"] for chunk in chunks])
     (directory / CHUNKS).write_text(
@@ -114,6 +116,11 @@ def embed_corpus(directory: Path, settings: FoundrySettings) -> None:
             "chunks": dict(Counter(chunk["source"] for chunk in chunks)),
             "parser_version": PARSER_VERSION,
             "content_format_version": CONTENT_FORMAT_VERSION,
+            "images": {
+                paragraph.paragraph_id: list(paragraph.images)
+                for paragraph in paragraphs
+                if paragraph.images
+            },
             "embedding": {
                 "model": EMBEDDING_DEPLOYMENT,
                 "deployment_version": EMBEDDING_DEPLOYMENT_VERSION,

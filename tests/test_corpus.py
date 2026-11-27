@@ -16,7 +16,7 @@ from dispute_casework import corpus
 from dispute_casework.corpus import (
     SNAPSHOT,
     SNAPSHOT_DIR,
-    chunk_content,
+    chunk_contents,
     load,
     read_corpus,
     sha256,
@@ -30,7 +30,18 @@ from dispute_casework.foundry import EMBEDDING_DEPLOYMENT, FoundrySettings
 REPOSITORY = Path(__file__).parents[1]
 
 
-def test_chunk_content_is_id_then_heading_path_then_text() -> None:
+def record(paragraph_id: str, text: str, source: str = "regulation") -> Paragraph:
+    return Paragraph(
+        paragraph_id=paragraph_id,
+        part="1005",
+        section="1005.11",
+        source=source,
+        heading_path=("§ 1005.11 Title.",),
+        text=text,
+    )
+
+
+def test_format_1_is_id_then_heading_path_then_text() -> None:
     paragraph = Paragraph(
         paragraph_id="1005.11(c)(1)",
         part="1005",
@@ -39,9 +50,64 @@ def test_chunk_content_is_id_then_heading_path_then_text() -> None:
         heading_path=("§ 1005.11 Title.", "(c) Time limits"),
         text="(1) Ten-day period. Text.",
     )
-    assert chunk_content(paragraph) == (
+    assert chunk_contents([paragraph], "1") == [
         "1005.11(c)(1)\n§ 1005.11 Title. > (c) Time limits\n(1) Ten-day period. Text."
-    )
+    ]
+
+
+def test_format_2_carries_a_lead_in_into_its_items_and_the_items_into_it() -> None:
+    paragraphs = [
+        record("1005.11(c)(2)", "(2) Up to 45 days, provided the institution:"),
+        record("1005.11(c)(2)(i)", "(i) Provisionally credits the account;"),
+        record("1005.11(c)(2)(i)(A)", "(A) Within 10 business days."),
+        record("1005.11(c)(3)(i)", "(i) A paragraph whose parent has no record."),
+    ]
+    lead_in, item, sub_item, orphan = chunk_contents(paragraphs, "2")
+    assert sub_item.split("\n")[2:] == [
+        "(2) Up to 45 days, provided the institution:",
+        "(i) Provisionally credits the account;",
+        "(A) Within 10 business days.",
+    ]
+    assert lead_in.split("\n")[2:] == [
+        "(2) Up to 45 days, provided the institution:",
+        "(i) Provisionally credits the account;",
+        "(A) Within 10 business days.",
+    ]
+    assert item.split("\n")[2:] == [
+        "(2) Up to 45 days, provided the institution:",
+        "(i) Provisionally credits the account;",
+        "(A) Within 10 business days.",
+    ]
+    assert orphan.split("\n")[2:] == ["(i) A paragraph whose parent has no record."]
+
+
+def test_format_2_follows_comment_and_model_form_ids_and_leaves_procedures_alone() -> (
+    None
+):
+    paragraphs = [
+        record("1005.11(c)-2", "2. Examples:", "commentary"),
+        record("1005.11(c)-2.i", "i. First.", "commentary"),
+        record("1005.11(c)-3", "3. Next.", "commentary"),
+        record("Appendix-A-to-Part-1005:A-2(d)(1)", "(1) You may:", "appendix"),
+        record("Appendix-A-to-Part-1005:A-2(d)(1)(i)", "(i) Withdraw.", "appendix"),
+        record("1005-error-intake-1", "Log the notice.", "procedure"),
+        record("1005-error-intake-1(a)", "Not a child.", "procedure"),
+    ]
+    contents = [content.split("\n")[2:] for content in chunk_contents(paragraphs, "2")]
+    assert contents == [
+        ["2. Examples:", "i. First."],
+        ["2. Examples:", "i. First."],
+        ["3. Next."],
+        ["(1) You may:", "(i) Withdraw."],
+        ["(1) You may:", "(i) Withdraw."],
+        ["Log the notice."],
+        ["Not a child."],
+    ]
+
+
+def test_an_unknown_content_format_is_refused() -> None:
+    with pytest.raises(ValueError, match="unknown content format 3"):
+        chunk_contents([record("1005.11(a)", "Text.")], "3")
 
 
 def test_snapshot_manifest_pins_the_four_files() -> None:
@@ -67,11 +133,25 @@ def test_chunks_file_is_what_the_parser_yields_from_the_snapshot() -> None:
         (SNAPSHOT_DIR / "part-1005.html").read_bytes(),
     )
     # The step-2 files hold the sections and Supplement I; the appendices came later.
-    assert [chunk["content"] for chunk in chunks] == [
-        chunk_content(paragraph)
-        for paragraph in paragraphs
-        if paragraph.source in ("regulation", "commentary")
-    ]
+    assert [chunk["content"] for chunk in chunks] == chunk_contents(
+        [p for p in paragraphs if p.source in ("regulation", "commentary")], "1"
+    )
+
+
+def test_format_2_on_the_snapshot_brings_the_lead_ins_to_the_step_2_misses() -> None:
+    paragraphs = parse_part(
+        (SNAPSHOT_DIR / "part-1005.xml").read_bytes(),
+        (SNAPSHOT_DIR / "part-1005.html").read_bytes(),
+    )
+    by_id = dict(
+        zip(
+            (paragraph.paragraph_id for paragraph in paragraphs),
+            chunk_contents(paragraphs, "2"),
+            strict=True,
+        )
+    )
+    assert "(2) Forty-five day period." in by_id["1005.11(c)(2)(i)(A)"]
+    assert "(vii) The consumer's request for documentation" in by_id["1005.11(a)(1)"]
 
 
 def test_embeddings_are_float32_rows_aligned_with_chunks() -> None:
