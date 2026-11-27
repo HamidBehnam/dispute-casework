@@ -29,6 +29,7 @@ from dispute_casework.foundry import (
     EMBEDDING_DIMENSIONS,
     FoundrySettings,
 )
+from dispute_casework.procedures import PROCEDURES_DIR
 from dispute_casework.retrieval import METADATA_COLUMNS, SCHEMA, TABLE, open_store
 
 SNAPSHOT = "2023-04-19"
@@ -117,11 +118,16 @@ def require_listed(manifest: dict[str, Any], *names: str) -> None:
 
 
 def read_corpus(
-    directory: Path,
+    directory: Path, procedures: Path = PROCEDURES_DIR
 ) -> tuple[dict[str, Any], list[dict[str, str]], npt.NDArray[np.float32]]:
     """The verified snapshot files, refused unless they match the query path."""
     manifest = verified_manifest(directory)
     require_listed(manifest, XML, HTML, CHUNKS, EMBEDDINGS)
+    for procedure in manifest.get("procedures", []):
+        if sha256(procedures / procedure["file"]) != procedure["sha256"]:
+            raise ValueError(f"{procedure['file']} does not match {MANIFEST}")
+        if procedure["reviewed_on"] == "None":
+            raise ValueError(f"{procedure['file']} has not been reviewed")
     embedding = manifest["embedding"]
     if (embedding["model"], embedding["dimensions"]) != (
         EMBEDDING_DEPLOYMENT,

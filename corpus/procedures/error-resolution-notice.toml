@@ -1,0 +1,11 @@
+# Not yet reviewed: reviewed_on is added when the compliance review approves this version.
+procedure_id = "error-resolution-notice"
+version = "1"
+title = "The annual error resolution notice"
+access_label = "public"
+reviewed_by = "compliance reviewer"
+cites = ["1005.8(b)", "Appendix-A-to-Part-1005:A-3(a)"]
+paragraphs = [
+  "Send every customer whose account can receive or send electronic transfers an error resolution notice at least once each calendar year (§ 1005.8(b)).",
+  "The Bank's notice follows Model Form A-3(a), with the Bank's telephone number and address filled in (Appendix A, A-3(a)). Changes to the notice text go through the compliance review before they are used.",
+]

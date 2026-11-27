@@ -423,3 +423,27 @@ def test_the_embedding_version_is_the_deployed_and_the_recorded_one() -> None:
     assert manifest["embedding"]["deployment_version"] == deployed
     assert EMBEDDING_DEPLOYMENT_VERSION == deployed
     assert served and set(served) == {f"{EMBEDDING_DEPLOYMENT}-{deployed}"}
+
+
+@pytest.mark.parametrize(
+    ("entry", "refused"),
+    [
+        ({"reviewed_on": "None"}, "has not been reviewed"),
+        ({"sha256": "0" * 64}, "does not match"),
+    ],
+    ids=["unreviewed", "changed since embedding"],
+)
+def test_load_refuses_a_procedure_the_manifest_lists_unreviewed_or_changed(
+    tmp_path: Path, entry: dict[str, str], refused: str
+) -> None:
+    procedures = tmp_path / "procedures"
+    procedures.mkdir()
+    (procedures / "a.toml").write_text("procedure", encoding="utf-8")
+    row = {
+        "file": "a.toml",
+        "sha256": sha256(procedures / "a.toml"),
+        "reviewed_on": "2026-11-30",
+    }
+    directory = edited_copy(tmp_path, lambda m: m.update({"procedures": [row | entry]}))
+    with pytest.raises(ValueError, match=refused):
+        read_corpus(directory, procedures)

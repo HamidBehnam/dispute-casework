@@ -39,6 +39,11 @@ from dispute_casework.foundry import (
     EMBEDDING_DIMENSIONS,
     FoundrySettings,
 )
+from dispute_casework.procedures import (
+    PROCEDURES_DIR,
+    read_procedures,
+    require_reviewed,
+)
 from dispute_casework.retrieval import embed
 
 ECFR = "https://www.ecfr.gov/api"
@@ -82,12 +87,27 @@ def fetch(directory: Path) -> None:
     )
 
 
-def embed_corpus(directory: Path, settings: FoundrySettings) -> None:
+def embed_corpus(
+    directory: Path, settings: FoundrySettings, procedures_dir: Path
+) -> None:
     manifest = verified_manifest(directory)
     require_listed(manifest, XML, HTML)
     paragraphs = parse_part(
         (directory / XML).read_bytes(), (directory / HTML).read_bytes()
     )
+    procedures = read_procedures(
+        procedures_dir, {paragraph.paragraph_id for paragraph in paragraphs}
+    )
+    require_reviewed(procedures)
+    labels = {}
+    for procedure in procedures:
+        for paragraph in procedure.paragraphs(PART):
+            paragraphs.append(paragraph)
+            labels[paragraph.paragraph_id] = {
+                "access_label": procedure.record.access_label,
+                "procedure_id": procedure.record.procedure_id,
+                "procedure_version": procedure.record.version,
+            }
     chunks = [
         {
             "paragraph_id": paragraph.paragraph_id,
@@ -97,6 +117,7 @@ def embed_corpus(directory: Path, settings: FoundrySettings) -> None:
             "legal_status": paragraph.legal_status,
             "content": content,
         }
+        | labels.get(paragraph.paragraph_id, {})
         for paragraph, content in zip(
             paragraphs, chunk_contents(paragraphs), strict=True
         )
@@ -116,6 +137,7 @@ def embed_corpus(directory: Path, settings: FoundrySettings) -> None:
             "chunks": dict(Counter(chunk["source"] for chunk in chunks)),
             "parser_version": PARSER_VERSION,
             "content_format_version": CONTENT_FORMAT_VERSION,
+            "procedures": [procedure.version_row() for procedure in procedures],
             "images": {
                 paragraph.paragraph_id: list(paragraph.images)
                 for paragraph in paragraphs
@@ -146,7 +168,7 @@ def main() -> None:
         case "fetch":
             fetch(SNAPSHOT_DIR)
         case "embed":
-            embed_corpus(SNAPSHOT_DIR, FoundrySettings())
+            embed_corpus(SNAPSHOT_DIR, FoundrySettings(), PROCEDURES_DIR)
         case "load":
             load(DatabaseSettings(), SNAPSHOT_DIR, FoundrySettings())
 

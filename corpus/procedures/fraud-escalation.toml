@@ -1,0 +1,13 @@
+# Not yet reviewed: reviewed_on is added when the compliance review approves this version.
+procedure_id = "fraud-escalation"
+version = "1"
+title = "Escalating a suspected fraud pattern"
+access_label = "restricted"
+reviewed_by = "compliance reviewer"
+cites = ["1005.11(c)(4)", "1005.11(c)(4)-5", "1005.11(c)(2)(i)"]
+paragraphs = [
+  "Refer a case to the fraud operations team when the same merchant, device or payee appears in three or more open notices within 30 days, or when the claimed amount on one account exceeds $2,500.",
+  "A referral does not pause the case. The error resolution time limits keep running, and provisional credit is given within 10 business days as for any other case (§ 1005.11(c)(2)(i)).",
+  "Give the fraud team the account's transaction history for a reasonable period before the alleged error, and the location of the transaction relative to the customer's usual area, as the investigation would review them anyway (comment 1005.11(c)(4)-5).",
+  "Record the referral and the fraud team's reply in the case file; the reply never replaces the written findings the customer receives.",
+]

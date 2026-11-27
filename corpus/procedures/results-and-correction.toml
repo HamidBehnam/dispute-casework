@@ -1,0 +1,12 @@
+# Not yet reviewed: reviewed_on is added when the compliance review approves this version.
+procedure_id = "results-and-correction"
+version = "1"
+title = "Correcting an error and reporting the result"
+access_label = "public"
+reviewed_by = "compliance reviewer"
+cites = ["1005.11(c)(1)", "1005.11(c)(2)(iii)", "1005.11(c)(2)(iv)", "1005.11(c)-3", "1005.11(c)-6"]
+paragraphs = [
+  "When the investigation finds that an error occurred, correct it within one business day after the determination (§ 1005.11(c)(2)(iii)), including, where it applies, the crediting of interest and the refunding of fees (comment 1005.11(c)-6).",
+  "Report the result to the customer within three business days after completing the investigation. Where a provisional credit was made, the report says that it is now final (§ 1005.11(c)(2)(iv)).",
+  "Charge nothing for any part of the error resolution process when an error occurred, whether as alleged or in a different amount or manner (comment 1005.11(c)-3).",
+]
