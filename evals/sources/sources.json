@@ -1,0 +1,79 @@
+{
+  "cfpb-bank-of-america-2022-consent-order.pdf": {
+    "bytes": 1890300,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "cdcceba40884edeb6308a33a88d618a3f2321df627b3fd855227aec1f1c0b057",
+    "url": "https://files.consumerfinance.gov/f/documents/cfpb_bank-of-america_consent-order_2022-07.pdf"
+  },
+  "cfpb-block-2025-consent-order.pdf": {
+    "bytes": 1006134,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "8b72ad0538889fd6b4e9d1481806611955fb9a0e4e219bb87f2809471c351ed1",
+    "url": "https://files.consumerfinance.gov/f/documents/cfpb_block-inc-consent-order_2025-01.pdf"
+  },
+  "cfpb-citizens-2023-stipulated-final-judgment.pdf": {
+    "bytes": 261267,
+    "fetched_on": "2026-11-27",
+    "kept": false,
+    "sha256": "3150d2d052df25e87ac205746eccf3b97488b7e2e9283e7d9c5601ae1a0b7441",
+    "url": "https://files.consumerfinance.gov/f/documents/cfpb_citizens-bank_stipulated-final-judgment-order_2023-05.pdf"
+  },
+  "cfpb-goldman-sachs-2024-consent-order.pdf": {
+    "bytes": 964659,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "57393095fa01edbe6d60f7fd394c649a2a9a7473c6d87659b107b96d510f910e",
+    "url": "https://files.consumerfinance.gov/f/documents/cfpb_goldman-sachs-bank-usa-consent-order_2024-10.pdf"
+  },
+  "cfpb-us-bank-2023-consent-order.pdf": {
+    "bytes": 891556,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "9ee35b2a9c84d93224ef8cdb92585c1148a693d607bd637d1ed3744dd19ccf65",
+    "url": "https://files.consumerfinance.gov/f/documents/cfpb_us-bank-consent-order_2023-12.pdf"
+  },
+  "cfpb-us-bank-2023-termination-order.pdf": {
+    "bytes": 769902,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "ea5ed773a66252490e34748c354900a65698c5d686718943a2ef14ea4c74101c",
+    "url": "https://files.consumerfinance.gov/f/documents/cfpb_us-bank-national-association-2023_termination-consent-order_2025-09.pdf"
+  },
+  "cfpb-usaa-2019-consent-order.pdf": {
+    "bytes": 925676,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "09dc05511818d2cf9088a26b519e4146621f302a4b01cc72de514fc74c8100af",
+    "url": "https://files.consumerfinance.gov/f/documents/bcfp_usaa-federal-savings-bank_consent-order.pdf"
+  },
+  "supervisory-highlights-24-86-fr-36108.pdf": {
+    "bytes": 362168,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "2b4d6c8494b7bae76f2d4fab81ba57f6ca0230de1c9ff9722ae92e71a30396d6",
+    "url": "https://www.govinfo.gov/content/pkg/FR-2021-07-08/pdf/2021-14525.pdf"
+  },
+  "supervisory-highlights-25-86-fr-71047.pdf": {
+    "bytes": 233226,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "56582b4697c17480eee4cd47e69e2843c9518c35b0219f900e815189149d0288",
+    "url": "https://www.govinfo.gov/content/pkg/FR-2021-12-14/pdf/2021-26949.pdf"
+  },
+  "supervisory-highlights-26-87-fr-26727.pdf": {
+    "bytes": 325357,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "62c572d4dd58d7943f0204e1427ad09a308c16b0d4ccfe4b9deae67dc6a742db",
+    "url": "https://www.govinfo.gov/content/pkg/FR-2022-05-05/pdf/2022-09690.pdf"
+  },
+  "supervisory-highlights-28-87-fr-72449.pdf": {
+    "bytes": 329702,
+    "fetched_on": "2026-11-27",
+    "kept": true,
+    "sha256": "13422ea3cc8be3d1518f39c9fec6577a122c927b326ea7e626f250257ccf5764",
+    "url": "https://www.govinfo.gov/content/pkg/FR-2022-11-25/pdf/2022-25733.pdf"
+  }
+}
