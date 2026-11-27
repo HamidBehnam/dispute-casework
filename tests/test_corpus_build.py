@@ -122,12 +122,21 @@ def test_embed_refuses_a_procedure_that_has_not_been_reviewed(
 ) -> None:
     directory = tmp_path / "snapshot"
     shutil.copytree(SNAPSHOT_DIR, directory)
-    embed = Mock()
+    procedures = tmp_path / "procedures"
+    procedures.mkdir()
+    reviewed = (PROCEDURES_DIR / "error-resolution-notice.toml").read_text("utf-8")
+    (procedures / "error-resolution-notice.toml").write_text(
+        "".join(
+            line
+            for line in reviewed.splitlines(keepends=True)
+            if not line.startswith("reviewed_on = ")
+        ),
+        encoding="utf-8",
+    )
+    embed = Mock(return_value=[])
     monkeypatch.setattr(corpus_build, "embed", embed)
     with pytest.raises(ValueError, match="procedures not yet reviewed"):
         embed_corpus(
-            directory,
-            FoundrySettings(endpoint="https://unused", key="k"),
-            PROCEDURES_DIR,
+            directory, FoundrySettings(endpoint="https://unused", key="k"), procedures
         )
     embed.assert_not_called()

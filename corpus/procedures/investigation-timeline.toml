@@ -1,9 +1,9 @@
-# Not yet reviewed: reviewed_on is added when the compliance review approves this version.
 procedure_id = "investigation-timeline"
 version = "1"
 title = "Investigation time limits"
 access_label = "public"
 reviewed_by = "compliance reviewer"
+reviewed_on = 2026-11-27
 cites = ["1005.11(c)(1)", "1005.11(c)(2)", "1005.11(c)(3)", "1005.11(c)(3)(i)", "1005.11(c)(3)(ii)", "1005.11(c)(3)-1"]
 paragraphs = [
   "Begin the investigation promptly. The Bank determines whether an error occurred within 10 business days of receiving the notice and reports the result within three business days after the determination (§ 1005.11(c)(1)).",
