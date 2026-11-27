@@ -1,6 +1,9 @@
 import json
 import shutil
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import numpy as np
@@ -14,8 +17,10 @@ from dispute_casework.corpus import (
     chunk_content,
     load,
     read_corpus,
+    sha256,
     verified_manifest,
 )
+from dispute_casework.database import TIERS, DatabaseSettings, connect
 from dispute_casework.ecfr import Paragraph, parse_part
 from dispute_casework.foundry import FoundrySettings
 
@@ -142,3 +147,105 @@ def test_loaded_table_holds_every_chunk_with_its_metadata(store: PGVectorStore) 
     assert metadata["section"] == "1005.11"
     assert metadata["snapshot"].isoformat() == manifest["snapshot"]
     assert metadata["access_label"] == "public"
+
+
+def tier_rows(database: DatabaseSettings, tier: str) -> list[tuple[str, str]]:
+    with connect(database, options=f"-c role={tier}") as connection:
+        return connection.execute(
+            "SELECT paragraph_id, corpus_snapshot FROM corpus.chunks ORDER BY 1"
+        ).fetchall()
+
+
+def snapshot_copy(tmp_path: Path, label: str) -> Path:
+    """The step-2 files under another manifest, so a load of them is a new snapshot."""
+    directory = tmp_path / "snapshot"
+    shutil.copytree(SNAPSHOT_DIR, directory)
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    (directory / "manifest.json").write_text(
+        json.dumps(manifest | {"label": label}), encoding="utf-8"
+    )
+    return directory
+
+
+@pytest.fixture
+def reloaded(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    settings: FoundrySettings,
+) -> Iterator[None]:
+    """The step-2 snapshot loaded and active before and after the test."""
+    with loader_grant():
+        load(database, SNAPSHOT_DIR, settings)
+    yield
+    with loader_grant():
+        load(database, SNAPSHOT_DIR, settings)
+
+
+@pytest.mark.usefixtures("reloaded")
+def test_a_load_that_fails_leaves_the_active_corpus_unchanged_for_every_tier(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    settings: FoundrySettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = {tier: tier_rows(database, tier) for tier in TIERS}
+    insert = PGVectorStore.add_embeddings
+
+    def insert_ten_then_fail(
+        self: PGVectorStore, texts: list[str], embeddings: list[list[float]], **kw: Any
+    ) -> list[str]:
+        insert(
+            self,
+            texts=texts[:10],
+            embeddings=embeddings[:10],
+            metadatas=kw["metadatas"][:10],
+            ids=kw["ids"][:10],
+        )
+        raise RuntimeError("lost")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PGVectorStore, "add_embeddings", insert_ten_then_fail)
+        with loader_grant(), pytest.raises(RuntimeError, match="lost"):
+            load(database, snapshot_copy(tmp_path, "interrupted"), settings)
+    assert {tier: tier_rows(database, tier) for tier in TIERS} == before
+
+
+@pytest.mark.usefixtures("reloaded")
+def test_activation_is_refused_when_the_loaded_rows_differ_from_the_manifest(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    settings: FoundrySettings,
+    tmp_path: Path,
+) -> None:
+    before = {tier: tier_rows(database, tier) for tier in TIERS}
+    directory = snapshot_copy(tmp_path, "miscounted")
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    manifest["chunks"]["commentary"] += 1
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with loader_grant(), pytest.raises(ValueError, match="differ from the manifest"):
+        load(database, directory, settings)
+    assert {tier: tier_rows(database, tier) for tier in TIERS} == before
+
+
+@pytest.mark.usefixtures("reloaded")
+def test_a_new_snapshot_replaces_the_old_one_and_a_repeat_changes_nothing(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    superuser: DatabaseSettings,
+    settings: FoundrySettings,
+    tmp_path: Path,
+) -> None:
+    directory = snapshot_copy(tmp_path, "replacement")
+    for _ in range(2):
+        with loader_grant():
+            load(database, directory, settings)
+        with connect(superuser) as connection:
+            per_snapshot = connection.execute(
+                "SELECT corpus_snapshot, count(*) FROM corpus.chunks GROUP BY 1"
+            ).fetchall()
+            active = connection.execute(
+                "SELECT snapshot_id FROM corpus.corpus_snapshots WHERE active"
+            ).fetchall()
+        assert per_snapshot == [(sha256(directory / "manifest.json"), 1742)]
+        assert active == [(sha256(directory / "manifest.json"),)]

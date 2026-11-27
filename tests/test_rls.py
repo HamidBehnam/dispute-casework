@@ -12,7 +12,7 @@ import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_postgres import PGEngine, PGVectorStore
 
-from dispute_casework.corpus import SNAPSHOT_DIR, load
+from dispute_casework.corpus import SNAPSHOT_DIR, activate, load
 from dispute_casework.database import LOADER, TIERS, DatabaseSettings, connect, engine
 from dispute_casework.foundry import FoundrySettings
 from dispute_casework.retrieval import open_store, retrieve
@@ -23,6 +23,8 @@ THREADS = 8
 SEARCHES_PER_THREAD = 25
 KEYWORD = "dispute"
 EMBEDDING = DeterministicFakeEmbedding(size=1536)
+ACTIVE = "fixture-active"
+INACTIVE = "fixture-inactive"
 
 
 @pytest.fixture(scope="module")
@@ -31,44 +33,21 @@ def rows(
     loader_grant: Callable[[], AbstractContextManager[None]],
     settings: FoundrySettings,
 ) -> Iterator[dict[str, set[str]]]:
-    """Paragraph IDs per label of a fixture that replaces the corpus rows.
+    """Paragraph IDs per label of the active fixture snapshot.
 
     Fewer rows than a leg fetches, so a tier's fused search returns every row
-    it may see. The corpus is loaded again afterwards for the tests that need it.
+    it may see. A second, inactive snapshot holds rows of both labels too. The
+    corpus is loaded again afterwards for the tests that need it.
     """
     labelled = [
         (f"{label}-{number}", label)
         for label in ("public", "restricted")
         for number in range(ROWS_PER_LABEL)
     ]
-    texts = [
-        f"{paragraph_id}: a {label} paragraph about a {KEYWORD}"
-        for paragraph_id, label in labelled
-    ]
     with loader_grant():
-        with connect(database, options=f"-c role={LOADER}") as loader:
-            loader.execute("TRUNCATE corpus.chunks")
-        loader_engine = engine(database, 1, 0, options=f"-c role={LOADER}")
-        try:
-            open_store(loader_engine, settings).add_embeddings(
-                texts=texts,
-                embeddings=EMBEDDING.embed_documents(texts),
-                metadatas=[
-                    {
-                        "paragraph_id": paragraph_id,
-                        "part": "fixture",
-                        "section": "fixture",
-                        "source": "procedure",
-                        "legal_status": "procedure",
-                        "snapshot": date(2026, 1, 1),
-                        "access_label": label,
-                    }
-                    for paragraph_id, label in labelled
-                ],
-                ids=[str(uuid.uuid5(uuid.NAMESPACE_URL, text)) for text in texts],
-            )
-        finally:
-            asyncio.run(loader_engine.close())
+        for snapshot_id in (INACTIVE, ACTIVE):
+            insert_snapshot(database, settings, snapshot_id, labelled)
+        activate(database, ACTIVE, {"chunks": {"procedure": len(labelled)}})
     yield {
         label: {
             paragraph_id for paragraph_id, row_label in labelled if row_label == label
@@ -77,6 +56,61 @@ def rows(
     }
     with loader_grant():
         load(database, SNAPSHOT_DIR, settings)
+
+
+def insert_snapshot(
+    database: DatabaseSettings,
+    settings: FoundrySettings,
+    snapshot_id: str,
+    labelled: list[tuple[str, str]],
+) -> None:
+    texts = [
+        f"{paragraph_id}: a {label} paragraph about a {KEYWORD}"
+        for paragraph_id, label in labelled
+    ]
+    with connect(database, options=f"-c role={LOADER}") as loader:
+        loader.execute(
+            "INSERT INTO corpus.corpus_snapshots (snapshot_id, ecfr_date)"
+            " VALUES (%s, '2026-01-01')",
+            (snapshot_id,),
+        )
+    loader_engine = engine(database, 1, 0, options=f"-c role={LOADER}")
+    try:
+        open_store(loader_engine, settings).add_embeddings(
+            texts=texts,
+            embeddings=EMBEDDING.embed_documents(texts),
+            metadatas=[
+                {
+                    "paragraph_id": paragraph_id,
+                    "part": "fixture",
+                    "section": "fixture",
+                    "source": "procedure",
+                    "legal_status": "procedure",
+                    "snapshot": date(2026, 1, 1),
+                    "access_label": label,
+                    "corpus_snapshot": snapshot_id,
+                }
+                for paragraph_id, label in labelled
+            ],
+            ids=[
+                str(uuid.uuid5(uuid.NAMESPACE_URL, f"{snapshot_id}:{text}"))
+                for text in texts
+            ],
+        )
+    finally:
+        asyncio.run(loader_engine.close())
+
+
+@pytest.mark.parametrize("tier", TIERS)
+def test_rows_of_an_inactive_snapshot_are_invisible_to_every_tier(
+    rows: dict[str, set[str]], database: DatabaseSettings, tier: str
+) -> None:
+    with connect(database, options=f"-c role={tier}") as connection:
+        counted = connection.execute(
+            "SELECT count(*) FROM corpus.chunks WHERE corpus_snapshot = %s",
+            (INACTIVE,),
+        ).fetchone()
+    assert counted == (0,)
 
 
 @pytest.mark.parametrize("tier", TIERS)
@@ -96,7 +130,10 @@ ROW_SECURITY = {
     "app.audit_events": (True, True),
     "app.cases": (True, True),
     "bank.ledger_entries": (False, False),
+    "corpus.access_labels": (False, False),
     "corpus.chunks": (True, True),
+    "corpus.corpus_snapshots": (False, False),
+    "corpus.procedure_versions": (False, False),
     "lg.checkpoint_blobs": (False, False),
     "lg.checkpoint_migrations": (False, False),
     "lg.checkpoint_writes": (False, False),
@@ -164,18 +201,47 @@ def test_the_login_holds_no_corpus_privilege_without_a_role_while_granted_the_lo
                 connection.execute("SELECT count(*) FROM corpus.chunks")
         # Rolled back at the end: the module's fixture rows stay.
         with connect(database, options=f"-c role={LOADER}") as loader:
-            loader.execute("TRUNCATE corpus.chunks")
+            loader.execute("DELETE FROM corpus.chunks")
+            loader.execute(
+                "INSERT INTO corpus.corpus_snapshots (snapshot_id, ecfr_date)"
+                " VALUES ('probe', '2026-01-01')"
+            )
             loader.execute(
                 "INSERT INTO corpus.chunks (chunk_id, content, embedding, content_tsv,"
                 " paragraph_id, part, section, source, legal_status, snapshot,"
-                " access_label) VALUES (gen_random_uuid(), 'probe', %s,"
-                " to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture',"
-                " 'fixture', 'procedure', 'procedure', '2026-01-01', 'public')",
+                " access_label, corpus_snapshot) VALUES (gen_random_uuid(), 'probe',"
+                " %s, to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture',"
+                " 'fixture', 'procedure', 'procedure', '2026-01-01', 'public',"
+                " 'probe')",
                 (str([0.0] * 1536),),
             )
             rows = loader.execute("SELECT count(*) FROM corpus.chunks").fetchone()
             assert rows == (1,)
             loader.rollback()
+
+
+def test_the_loader_deletes_through_its_policy_and_cannot_truncate(
+    database: DatabaseSettings,
+    runner: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    held = {}
+    with connect(runner) as connection:
+        for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+            (held[privilege],) = connection.execute(
+                "SELECT has_table_privilege(%s, 'corpus.chunks', %s)",
+                (LOADER, privilege),
+            ).fetchone() or (None,)
+    assert held == {
+        "SELECT": True,
+        "INSERT": True,
+        "UPDATE": True,
+        "DELETE": True,
+        "TRUNCATE": False,
+    }
+    with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="chunks"):
+            loader.execute("TRUNCATE corpus.chunks")
 
 
 def test_the_login_can_set_exactly_the_roles_dcw_service_holds(
