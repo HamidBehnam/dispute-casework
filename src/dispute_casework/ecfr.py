@@ -8,7 +8,8 @@ Supplement I is read from the XML, which is flat: every comment is a <P> whose
 number, "1." or "i.", is plain text at its start, and the outline is rebuilt
 from the order of those numbers. Comments get IDs such as 1005.11(c)-3 and
 1005.11(c)(4)-5.i. A comment that opens two levels at once, "1. Heading. i.
-Heading.", takes the deeper one.
+Heading.", takes the deeper one. Every number must follow the one before it at
+its level; the three places where the source breaks that order are named below.
 """
 
 import re
@@ -37,6 +38,14 @@ LOST_HEADING_TAG = re.compile(r"\d>(?=\d+\()")
 # Two comments printed as one paragraph: "…or confirmation.2. ⟨No disclosures…".
 # A citation before an italic, "§ 1005.6. ⟨See also⟩", has a digit before the period.
 FUSED_COMMENT = re.compile(r"(?<=[^\d\s]\.)(?=\d+\. ⟨)")
+# The only places where the source breaks the outline. Under 32(b)(1) comments 2
+# to 7 are printed a second time; the first printing is the text of 85 FR 34870
+# (June 5, 2020), which revised that block.
+LOST_HEADING_AT = "1005.17(b)(2)"
+FUSED_COMMENT_AT = "1005.20(c)(4)"
+PRINTED_TWICE_AT = "1005.32(b)(1)"
+SUPPLEMENT_TAGS = {"HEAD", "HD1", "HD2", "HD3", "P", "CITA"}
+FIRST_DESIGNATOR = {1: "1", 2: "i", 3: "A"}
 
 
 @dataclass(frozen=True)
@@ -123,15 +132,19 @@ def supplement_paragraphs(part: str, supplement: ET.Element) -> Iterator[Paragra
     section = base = section_heading = anchor_heading = ""
     outline: list[str] = []
     outline_headings: list[str] = []
-    repeating = False
-    for is_heading, text in supplement_items(supplement):
-        if is_heading:
-            outline, outline_headings, repeating = [], [], False
+    second_printing: list[str] | None = None
+    printed: set[str] = set()
+    for kind, text in supplement_items(supplement):
+        if kind in ("heading", "recovered heading"):
+            if kind == "recovered heading" and base != LOST_HEADING_AT:
+                raise ValueError(f"heading recovered from a paragraph under {base}")
+            outline, outline_headings, second_printing = [], [], None
             if found := SECTION_HEADING.match(text):
                 section = base = found[1]
                 section_heading, anchor_heading = text, ""
             elif found := APPENDIX_HEADING.match(text):
-                section = base = f"{part}.{found[1]}"
+                base = f"{part}.{found[1]}"
+                section = f"Appendix-{found[1]}-to-Part-{part}"
                 section_heading, anchor_heading = text, ""
             elif found := ANCHOR_HEADING.match(text):
                 base = f"{part}.{found[1]}"
@@ -139,30 +152,30 @@ def supplement_paragraphs(part: str, supplement: ET.Element) -> Iterator[Paragra
             else:
                 raise ValueError(f"unrecognised Supplement I heading: {text}")
             continue
+        if kind == "split comment" and base != FUSED_COMMENT_AT:
+            raise ValueError(f"two comments in one paragraph under {base}")
         matches = leading_designators(text)
         if not matches:
             raise ValueError(f"comment without a designator under {base}")
         number = matches[0]["designator"]
-        # Where the source prints a run of comments a second time, not always
-        # word for word, the number goes back; the second run and its
-        # sub-paragraphs are dropped.
-        if number.isdigit():
-            repeating = bool(outline) and int(number) <= int(outline[0])
-        if repeating:
+        goes_back = (
+            number.isdigit() and bool(outline) and int(number) <= int(outline[0])
+        )
+        if second_printing is None and goes_back and base == PRINTED_TWICE_AT:
+            second_printing = [str(int(number) - 1)]
+        if second_printing is not None:
+            advance(second_printing, [], matches, base)
+            reprinted = f"{base}-{'.'.join(second_printing)}"
+            if reprinted not in printed:
+                raise ValueError(f"{reprinted} is in the second printing only")
             continue
         inherited = outline_headings[: comment_depth(number) - 1]
-        for match in matches:
-            designator = match["designator"]
-            depth = comment_depth(designator)
-            if depth > len(outline) + 1:
-                raise ValueError(f"{designator} skips a level after {outline}")
-            outline[depth - 1 :] = [designator]
-            outline_headings[depth - 1 :] = [
-                f"{designator}. {match['heading']}" if match["heading"] else ""
-            ]
+        advance(outline, outline_headings, matches, base)
+        paragraph_id = f"{base}-{'.'.join(outline)}"
+        printed.add(paragraph_id)
         context = (supplement_heading, section_heading, anchor_heading, *inherited)
         yield Paragraph(
-            paragraph_id=f"{base}-{'.'.join(outline)}",
+            paragraph_id=paragraph_id,
             part=part,
             section=section,
             source="commentary",
@@ -171,17 +184,59 @@ def supplement_paragraphs(part: str, supplement: ET.Element) -> Iterator[Paragra
         )
 
 
-def supplement_items(supplement: ET.Element) -> Iterator[tuple[bool, str]]:
-    """Headings (True) and comment paragraphs (False) in document order."""
+def supplement_items(supplement: ET.Element) -> Iterator[tuple[str, str]]:
+    """Headings and comments in document order, each with how it was found."""
     for element in supplement:
+        if element.tag not in SUPPLEMENT_TAGS:
+            raise ValueError(f"unexpected <{element.tag}> in Supplement I")
         if element.tag in ("HD1", "HD2", "HD3"):
-            yield True, plain_text(element)
+            yield "heading", plain_text(element)
         elif element.tag == "P":
             comments, *lost_heading = LOST_HEADING_TAG.split(marked_text(element), 1)
-            for comment in FUSED_COMMENT.split(comments):
-                yield False, comment
+            first, *split = FUSED_COMMENT.split(comments)
+            yield "comment", first
+            for comment in split:
+                yield "split comment", comment
             if lost_heading:
-                yield True, lost_heading[0]
+                yield "recovered heading", lost_heading[0]
+
+
+def advance(
+    outline: list[str], headings: list[str], matches: list[re.Match[str]], base: str
+) -> None:
+    """Moves the outline to the comment's designators, each the next at its level."""
+    for match in matches:
+        designator = match["designator"]
+        depth = comment_depth(designator)
+        if depth > len(outline) + 1:
+            raise ValueError(f"{designator} skips a level after {outline} under {base}")
+        expected = (
+            next_designator(outline[depth - 1])
+            if depth <= len(outline)
+            else FIRST_DESIGNATOR[depth]
+        )
+        if designator != expected:
+            raise ValueError(f"{designator} does not follow {outline} under {base}")
+        outline[depth - 1 :] = [designator]
+        headings[depth - 1 :] = [
+            f"{designator}. {match['heading']}" if match["heading"] else ""
+        ]
+
+
+def next_designator(designator: str) -> str:
+    if designator.isdigit():
+        return str(int(designator) + 1)
+    if designator.islower():
+        return roman(1 + next(n for n in range(1, 40) if roman(n) == designator))
+    return chr(ord(designator) + 1)
+
+
+def roman(number: int) -> str:
+    """Lowercase roman numeral below 40, as Supplement I numbers its sub-comments."""
+    tens, units = divmod(number, 10)
+    return (
+        "x" * tens + ("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix")[units]
+    )
 
 
 def comment_depth(designator: str) -> int:

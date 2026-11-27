@@ -218,6 +218,7 @@ def test_supplement_section_headings_at_any_heading_level() -> None:
         "1005.19(b)(1)-1",
         "1005.A-1",
     ]
+    assert paragraphs[-1].section == "Appendix-A-to-Part-1005"
 
 
 def test_comment_opening_two_levels_and_number_inside_the_italic() -> None:
@@ -253,28 +254,100 @@ def test_heading_that_lost_its_tag_is_recovered() -> None:
     assert paragraphs[1].heading_path[-1] == "17(b)(3) Same Terms"
 
 
-def test_comments_printed_twice_are_kept_once() -> None:
-    paragraphs = parse(
-        supplement=(
-            "<HD1>Section 1005.32 Estimates</HD1>"
-            "<HD2>32(b)(1) Exceptions</HD2>"
-            "<P>1. Text.</P>"
-            "<P>2. Text.</P>"
-            "<P>i. Text.</P>"
-            "<P>3. Text.</P>"
-            "<P>2. Text.</P>"
-            "<P>i. Text.</P>"
-            "<P>3. Text.</P>"
-            "<P>4. Text.</P>"
-        )
-    )
+PRINTED_TWICE = (
+    "<HD1>Section 1005.32 Estimates</HD1>"
+    "<HD2>32(b)(1) Exceptions</HD2>"
+    "<P>1. First printing.</P>"
+    "<P>2. First printing.</P>"
+    "<P>i. First printing.</P>"
+    "<P>3. First printing.</P>"
+    "<P>2. Second printing.</P>"
+    "<P>i. Second printing.</P>"
+    "<P>3. Second printing.</P>"
+)
+
+
+def test_comments_printed_twice_keep_the_first_printing() -> None:
+    paragraphs = parse(supplement=PRINTED_TWICE)
     assert ids(paragraphs) == [
         "1005.32(b)(1)-1",
         "1005.32(b)(1)-2",
         "1005.32(b)(1)-2.i",
         "1005.32(b)(1)-3",
-        "1005.32(b)(1)-4",
     ]
+    assert {paragraph.text.split(". ", 1)[1] for paragraph in paragraphs} == {
+        "First printing."
+    }
+
+
+def test_a_comment_in_the_second_printing_only_is_rejected() -> None:
+    with pytest.raises(ValueError, match=r"1005.32\(b\)\(1\)-4 is in the second"):
+        parse(supplement=PRINTED_TWICE + "<P>4. Second printing.</P>")
+
+
+def test_a_number_going_back_elsewhere_is_rejected() -> None:
+    with pytest.raises(ValueError, match=r"1 does not follow \['3'\]"):
+        parse(
+            supplement=(
+                "<HD1>Section 1005.11 Procedures</HD1>"
+                "<HD2>11(c) Time Limits</HD2>"
+                "<P>1. Text.</P><P>2. Text.</P><P>3. Text.</P><P>1. Text.</P>"
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("comments", "refused"),
+    [
+        ("<P>1. a.</P><P>3. b.</P>", "3 does not follow"),
+        ("<P>1. a.</P><P>i. b.</P><P>iii. c.</P>", "iii does not follow"),
+        ("<P>1. a.</P><P>ii. b.</P>", "ii does not follow"),
+        ("<P>1. a.</P><P>i. b.</P><P>B. c.</P>", "B does not follow"),
+        ("<P>2. a.</P>", "2 does not follow"),
+        ("<P>1. a.</P><P>A. b.</P>", "A skips a level"),
+    ],
+)
+def test_a_designator_that_does_not_follow_its_predecessor_is_rejected(
+    comments: str, refused: str
+) -> None:
+    with pytest.raises(ValueError, match=refused):
+        parse(supplement="<HD1>Section 1005.11 X</HD1><HD2>11(c) Y</HD2>" + comments)
+
+
+def test_roman_designators_follow_past_ten() -> None:
+    romans = "i ii iii iv v vi vii viii ix x xi".split()
+    paragraphs = parse(
+        supplement="<HD1>Section 1005.11 X</HD1><HD2>11(c) Y</HD2><P>1. a.</P>"
+        + "".join(f"<P>{numeral}. t.</P>" for numeral in romans)
+    )
+    assert ids(paragraphs)[-1] == "1005.11(c)-1.xi"
+
+
+def test_a_heading_recovered_elsewhere_is_rejected() -> None:
+    with pytest.raises(ValueError, match="heading recovered from a paragraph"):
+        parse(
+            supplement=(
+                "<HD1>Section 1005.17 Overdrafts</HD1>"
+                "<HD2>17(c) Other</HD2>"
+                "<P>1. Text.2&gt;17(d) Same Terms</P>"
+            )
+        )
+
+
+def test_two_comments_in_one_paragraph_elsewhere_are_rejected() -> None:
+    with pytest.raises(ValueError, match="two comments in one paragraph"):
+        parse(
+            supplement=(
+                "<HD1>Section 1005.20 Gift Cards</HD1>"
+                "<HD2>20(c)(3) Other</HD2>"
+                "<P>1. <I>One.</I> On the code.2. <I>Two.</I> Not needed.</P>"
+            )
+        )
+
+
+def test_an_unknown_element_in_the_supplement_is_rejected() -> None:
+    with pytest.raises(ValueError, match="unexpected <GPOTABLE>"):
+        parse(supplement="<HD1>Section 1005.11 X</HD1><GPOTABLE>t</GPOTABLE>")
 
 
 def test_supplement_heading_of_an_unknown_form_is_rejected() -> None:
@@ -303,11 +376,11 @@ def test_citation_followed_by_see_also_is_not_split() -> None:
         supplement=(
             "<HD1>Section 1005.7 Initial Disclosures</HD1>"
             "<HD2>7(b)(1) Liability</HD2>"
-            "<P>4. <I>Change of address.</I> Liability under § 1005.6. "
+            "<P>1. <I>Change of address.</I> Liability under § 1005.6. "
             "<I>See also</I> § 1005.6(a).</P>"
         )
     )
-    assert paragraph.paragraph_id == "1005.7(b)(1)-4"
+    assert paragraph.paragraph_id == "1005.7(b)(1)-1"
     assert paragraph.text.endswith("under § 1005.6. See also § 1005.6(a).")
 
 
