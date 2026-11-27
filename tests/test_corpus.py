@@ -56,8 +56,11 @@ def test_chunks_file_is_what_the_parser_yields_from_the_snapshot() -> None:
         (SNAPSHOT_DIR / "part-1005.xml").read_bytes(),
         (SNAPSHOT_DIR / "part-1005.html").read_bytes(),
     )
+    # The step-2 files hold the sections and Supplement I; the appendices came later.
     assert [chunk["content"] for chunk in chunks] == [
-        chunk_content(paragraph) for paragraph in paragraphs
+        chunk_content(paragraph)
+        for paragraph in paragraphs
+        if paragraph.source in ("regulation", "commentary")
     ]
 
 

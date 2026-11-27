@@ -30,12 +30,48 @@ def section(number: str, *content: str) -> str:
     )
 
 
-def parse(sections: str = "", supplement: str = "") -> list[Paragraph]:
+def parse(
+    sections: str = "", supplement: str = "", appendices: str = ""
+) -> list[Paragraph]:
     return parse_part(
         '<DIV5 N="1005"><DIV9 N="Supplement I to Part 1005">'
         f"<HEAD>{SUPPLEMENT_HEADING}</HEAD>{supplement}</DIV9></DIV5>".encode(),
-        f'<div class="part" id="part-1005">{sections}</div>'.encode(),
+        f'<div class="part" id="part-1005">{sections or section("1005.1")}'
+        f"{appendices}</div>".encode(),
     )
+
+
+APPENDIX_A = "Appendix-A-to-Part-1005"
+
+
+def appendix(letter: str, *children: str) -> str:
+    return (
+        f'<div class="appendix" id="Appendix-{letter}-to-Part-1005">'
+        f"<h4>Appendix {letter} to Part 1005—Title</h4>{''.join(children)}</div>"
+    )
+
+
+def form(title: str, *body: str) -> str:
+    paragraphs = "".join(f"<p>{text}</p>" for text in body)
+    return (
+        f'<div id="p-{APPENDIX_A}"><p class="hd1-paragraph">{title}</p>'
+        f"{paragraphs}</div>"
+    )
+
+
+def clause(designator: str, *paragraphs: str) -> str:
+    return (
+        f'<div id="p-{APPENDIX_A}{designator}">'
+        f"{''.join(f'<p>{text}</p>' for text in paragraphs)}</div>"
+    )
+
+
+def image(name: str) -> str:
+    return f'<a href="https://img.example/{name}.png"><img src="{name}"></a>'
+
+
+def contents(*lines: str) -> str:
+    return "".join(f'<p class="flush-paragraph-2">{line}</p>' for line in lines)
 
 
 def ids(paragraphs: list[Paragraph]) -> list[str]:
@@ -392,9 +428,10 @@ def test_snapshot_yields_one_unique_id_per_paragraph() -> None:
     assert Counter(paragraph.source for paragraph in paragraphs) == {
         "regulation": 741,
         "commentary": 1001,
+        "appendix": 84,
     }
-    assert len(set(ids(paragraphs))) == 1742
-    assert len({paragraph.section for paragraph in paragraphs}) == 28
+    assert len(set(ids(paragraphs))) == 1826
+    assert len({paragraph.section for paragraph in paragraphs}) == 29
     by_id = {paragraph.paragraph_id: paragraph for paragraph in paragraphs}
     assert by_id["1005.11(c)(2)(i)(A)"].heading_path == (
         "§ 1005.11 Procedures for resolving errors.",
@@ -406,6 +443,19 @@ def test_snapshot_yields_one_unique_id_per_paragraph() -> None:
     assert by_id["1005.11(c)(4)-5.i"].text.startswith("i. The ACH transaction")
     assert by_id["1005.20(c)(4)-2"].text.startswith("2. No disclosures on")
     assert {"1005.2", "1005.30", "1005.35", "1005.17(b)(3)-1"} <= by_id.keys()
+    assert by_id[f"{APPENDIX_A}:A-3(a)(1)"].text == (
+        "(1) Tell us your name and account number (if any)."
+    )
+    assert by_id[f"{APPENDIX_A}:A-9"].images == (
+        "https://img.federalregister.gov/ER27DE11.000/ER27DE11.000_original_size.png",
+    )
+    assert by_id[f"{APPENDIX_A}:A-8"].images == ()
+    assert by_id["Appendix-C-to-Part-1005:1"].legal_status == "binding"
+    assert {
+        paragraph.legal_status
+        for paragraph in paragraphs
+        if paragraph.section == APPENDIX_A and paragraph.source == "appendix"
+    } == {"model_form"}
 
 
 def test_every_regulation_id_is_an_id_of_the_ecfr_file_verbatim() -> None:
@@ -422,4 +472,136 @@ def test_every_regulation_id_is_an_id_of_the_ecfr_file_verbatim() -> None:
         assert (
             f'<div id="p-{paragraph.paragraph_id}">' in html
             or f'<div class="section" id="{paragraph.paragraph_id}">' in html
+        )
+
+
+def test_appendix_a_ids_join_the_form_number_and_the_designator() -> None:
+    paragraphs = parse(
+        appendices=appendix(
+            "A",
+            form("A-1—Model Clauses (§ 1005.5)"),
+            clause("(a)", "(a) Cards. Text."),
+            form("A-2—Model Clauses (§ 1005.7)"),
+            clause("(a)", "(a) Liability. Text.", "[Add instructions here.]"),
+        )
+    )
+    assert ids(paragraphs) == [f"{APPENDIX_A}:A-1(a)", f"{APPENDIX_A}:A-2(a)"]
+    assert paragraphs[1].text == "(a) Liability. Text. [Add instructions here.]"
+    assert paragraphs[1].heading_path[-1] == "A-2—Model Clauses (§ 1005.7)"
+    assert {paragraph.section for paragraph in paragraphs} == {APPENDIX_A}
+    assert {paragraph.legal_status for paragraph in paragraphs} == {"model_form"}
+
+
+def test_a_form_printed_in_its_heading_division_is_one_record() -> None:
+    (paragraph,) = parse(
+        appendices=appendix("A", form("A-4—Model Form (§ 1005.14)", "ALL QUESTIONS"))
+    )
+    assert (paragraph.paragraph_id, paragraph.text) == (
+        f"{APPENDIX_A}:A-4",
+        "ALL QUESTIONS",
+    )
+
+
+def test_a_reserved_heading_is_not_a_record() -> None:
+    assert parse(appendices=appendix("A", form("A-11 through A-29 [Reserved]"))) == []
+
+
+def test_a_form_printed_after_the_bodies_keeps_its_text_or_its_images() -> None:
+    paragraphs = parse(
+        appendices=appendix(
+            "A",
+            '<p class="flush-paragraph-1">A-31—Model Form for Receipts</p>',
+            image("first"),
+            image("second"),
+            '<p class="flush-paragraph-1">A-37—Model Form (Short)</p>',
+            "<p>You have a right to dispute errors.</p>",
+        )
+    )
+    assert [(p.paragraph_id, p.text, p.images) for p in paragraphs] == [
+        (
+            f"{APPENDIX_A}:A-31",
+            "A-31—Model Form for Receipts",
+            ("https://img.example/first.png", "https://img.example/second.png"),
+        ),
+        (
+            f"{APPENDIX_A}:A-37",
+            "A-37—Model Form (Short) You have a right to dispute errors.",
+            (),
+        ),
+    ]
+
+
+def test_forms_only_in_the_contents_take_the_untitled_images_under_a_8() -> None:
+    paragraphs = parse(
+        appendices=appendix(
+            "A",
+            contents(
+                "A-8—Returned Item Fees", "A-9—Consent Form", "A-10(a)—Short Form"
+            ),
+            '<div id="p-Appendix-A-to-Part-1005"><p class="hd1-paragraph">'
+            "A-8—Returned Item Fees</p><p>If your payment is returned.</p>"
+            f"{image('nine')}{image('ten')}</div>",
+        )
+    )
+    assert [(p.paragraph_id, p.text, p.images) for p in paragraphs] == [
+        (f"{APPENDIX_A}:A-8", "If your payment is returned.", ()),
+        (f"{APPENDIX_A}:A-9", "A-9—Consent Form", ("https://img.example/nine.png",)),
+        (
+            f"{APPENDIX_A}:A-10(a)",
+            "A-10(a)—Short Form",
+            ("https://img.example/ten.png",),
+        ),
+    ]
+
+
+def test_untitled_images_that_do_not_match_the_contents_are_rejected() -> None:
+    with pytest.raises(ValueError, match="2 forms only in the contents"):
+        parse(
+            appendices=appendix(
+                "A",
+                contents("A-9—Consent Form", "A-10(a)—Short Form"),
+                f"{form('A-8—Returned Item Fees', 'Text.')[:-6]}{image('nine')}</div>",
+            )
+        )
+
+
+def test_an_untitled_image_outside_a_8_is_rejected() -> None:
+    with pytest.raises(ValueError, match="untitled image under A-7"):
+        parse(
+            appendices=appendix(
+                "A", f"{form('A-7—Prepaid Clauses', 'Text.')[:-6]}{image('x')}</div>"
+            )
+        )
+
+
+def test_appendix_c_paragraphs_are_numbered_by_their_headings() -> None:
+    paragraphs = parse(
+        appendices=appendix(
+            "C",
+            '<p class="hd2-paragraph">Official Interpretations</p>',
+            "<p>Interpretations provide protection.</p>",
+            '<p class="hd2-paragraph">Requests</p>',
+            "<p>A request shall be in writing.</p>",
+            '<p class="citation">[88 FR 16538, Mar. 20, 2023]</p>',
+        )
+    )
+    assert [(p.paragraph_id, p.text, p.legal_status) for p in paragraphs] == [
+        ("Appendix-C-to-Part-1005:1", "Interpretations provide protection.", "binding"),
+        ("Appendix-C-to-Part-1005:2", "A request shall be in writing.", "binding"),
+    ]
+
+
+def test_a_reserved_appendix_has_no_records() -> None:
+    assert parse(appendices=appendix("B")) == []
+
+
+def test_an_unexpected_element_in_an_appendix_is_rejected() -> None:
+    with pytest.raises(ValueError, match="unexpected <table>"):
+        parse(appendices=appendix("A", "<table><tr><td>x</td></tr></table>"))
+
+
+def test_a_rendered_file_without_sections_is_rejected() -> None:
+    with pytest.raises(ValueError, match="no div.section"):
+        parse_part(
+            b'<DIV5 N="1005"></DIV5>', b'<div class="part" id="part-1005"></div>'
         )
