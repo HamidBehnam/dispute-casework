@@ -1,3 +1,4 @@
+import json
 import shutil
 import sys
 from functools import partial
@@ -86,3 +87,22 @@ def test_load_command_reads_database_url_from_the_environment(
         FoundrySettings(endpoint="https://unused"),
     )
     assert repr(DatabaseSettings(url=url)).count("secret") == 0
+
+
+@pytest.mark.parametrize("unlisted", ["part-1005.xml", "part-1005.html"])
+def test_embed_refuses_a_source_file_the_manifest_does_not_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unlisted: str
+) -> None:
+    directory = tmp_path / "snapshot"
+    shutil.copytree(SNAPSHOT_DIR, directory)
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    del manifest["files"][unlisted]
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    embed = Mock()
+    monkeypatch.setattr(corpus_build, "embed", embed)
+    parse = Mock()
+    monkeypatch.setattr(corpus_build, "parse_part", parse)
+    with pytest.raises(ValueError, match=f"{unlisted} has no sha256"):
+        embed_corpus(directory, FoundrySettings(endpoint="https://unused", key="k"))
+    parse.assert_not_called()
+    embed.assert_not_called()
