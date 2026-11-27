@@ -12,6 +12,7 @@ rows, so a load that stops part way changes nothing they can read.
 import asyncio
 import hashlib
 import json
+import re
 import uuid
 from collections import Counter
 from datetime import date
@@ -38,14 +39,61 @@ XML = f"part-{PART}.xml"
 HTML = f"part-{PART}.html"
 CHUNKS = "chunks.jsonl"
 EMBEDDINGS = "embeddings.npy"
-CONTENT_FORMAT_VERSION = "1"
+CONTENT_FORMAT_VERSION = "2"
+LAST_DESIGNATOR = re.compile(r"(.*\S)\([^()]+\)")
 
 
-def chunk_content(paragraph: Paragraph) -> str:
-    """The one string that is embedded, keyword-indexed and reranked."""
-    return "\n".join(
-        [paragraph.paragraph_id, " > ".join(paragraph.heading_path), paragraph.text]
-    )
+def chunk_contents(
+    paragraphs: list[Paragraph], content_format: str = CONTENT_FORMAT_VERSION
+) -> list[str]:
+    """The one string per paragraph that is embedded, keyword-indexed and reranked.
+
+    Format 1 is the paragraph ID, the heading path and the text, one per line.
+    Format 2 adds the text of the paragraph's ancestors, outermost first, before
+    its own, and the text of its descendants after it, so that a lead-in and its
+    list items each carry the other.
+    """
+    by_id = {paragraph.paragraph_id: paragraph for paragraph in paragraphs}
+    ancestors: dict[str, list[str]] = {p.paragraph_id: [] for p in paragraphs}
+    for paragraph in paragraphs:
+        parent = parent_id(paragraph.source, paragraph.paragraph_id)
+        while parent:
+            if parent in by_id:
+                ancestors[paragraph.paragraph_id].insert(0, parent)
+            parent = parent_id(paragraph.source, parent)
+    descendants: dict[str, list[str]] = {paragraph_id: [] for paragraph_id in by_id}
+    for paragraph_id, above in ancestors.items():
+        for ancestor in above:
+            descendants[ancestor].append(paragraph_id)
+    contents = []
+    for paragraph in paragraphs:
+        lines = [paragraph.paragraph_id, " > ".join(paragraph.heading_path)]
+        if content_format == "1":
+            lines.append(paragraph.text)
+        elif content_format == "2":
+            context = ancestors[paragraph.paragraph_id]
+            lines += [by_id[paragraph_id].text for paragraph_id in context]
+            lines.append(paragraph.text)
+            lines += [by_id[d].text for d in descendants[paragraph.paragraph_id]]
+        else:
+            raise ValueError(f"unknown content format {content_format}")
+        contents.append("\n".join(lines))
+    return contents
+
+
+def parent_id(source: str, paragraph_id: str) -> str | None:
+    """The ID one level up, from the ID alone; None at the top of a paragraph tree.
+
+    A comment 1005.11(c)-2.i sits under 1005.11(c)-2; a regulation or Appendix A
+    paragraph 1005.11(c)(2)(i) under 1005.11(c)(2); a procedure has no parent.
+    """
+    if source == "commentary":
+        base, _, outline = paragraph_id.rpartition("-")
+        return f"{base}-{outline.rpartition('.')[0]}" if "." in outline else None
+    if source in ("regulation", "appendix"):
+        found = LAST_DESIGNATOR.fullmatch(paragraph_id)
+        return found[1] if found else None
+    return None
 
 
 def sha256(path: Path) -> str:
