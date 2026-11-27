@@ -4,6 +4,11 @@ Regulation text is read from the eCFR's rendered HTML, where every paragraph is
 a <div id="p-1005.11(c)(2)(i)"> nested inside its parent paragraph. The ID is
 that id without "p-".
 
+The appendices are read from the same file. Appendix A repeats its paragraph ids
+under every model form, so its IDs join the appendix id, the form number and the
+designator: Appendix-A-to-Part-1005:A-2(a). Appendix C's paragraphs are numbered
+by their headings: Appendix-C-to-Part-1005:1.
+
 Supplement I is read from the XML, which is flat: every comment is a <P> whose
 number, "1." or "i.", is plain text at its start, and the outline is rebuilt
 from the order of those numbers. Comments get IDs such as 1005.11(c)-3 and
@@ -16,12 +21,15 @@ import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from bs4 import BeautifulSoup, Tag
 
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 LEGAL_STATUS = {"regulation": "binding", "commentary": "official_interpretation"}
+# Use of the model clauses protects an institution from liability (Supplement I,
+# Appendix A comment 2); Appendix C is codified text like the sections.
+APPENDIX_LEGAL_STATUS = {"A": "model_form", "C": "binding"}
 
 # Italic runs are wrapped in ⟨ ⟩ so that the pattern can pick up the italic
 # heading that follows a comment number. A few comments carry their number
@@ -46,6 +54,10 @@ FUSED_COMMENT_AT = "1005.20(c)(4)"
 PRINTED_TWICE_AT = "1005.32(b)(1)"
 SUPPLEMENT_TAGS = {"HEAD", "HD1", "HD2", "HD3", "P", "CITA"}
 FIRST_DESIGNATOR = {1: "1", 2: "i", 3: "A"}
+FORM_NUMBER = re.compile(r"(A-\d+(?:\([a-z]\))?)\s*—")
+# The forms listed only in Appendix A's table of contents, A-9 and A-10(a) to (f),
+# have their images printed untitled, in table-of-contents order, inside A-8.
+UNTITLED_IMAGES_IN = "A-8"
 
 
 @dataclass(frozen=True)
@@ -56,9 +68,12 @@ class Paragraph:
     source: str
     heading_path: tuple[str, ...]
     text: str
+    images: tuple[str, ...] = ()
 
     @property
     def legal_status(self) -> str:
+        if self.source == "appendix":
+            return APPENDIX_LEGAL_STATUS[self.section.split("-")[1]]
         return LEGAL_STATUS[self.source]
 
 
@@ -80,7 +95,11 @@ def parse_part(xml: bytes, html: bytes) -> list[Paragraph]:
 
 
 def regulation_paragraphs(part: str, html: bytes) -> Iterator[Paragraph]:
-    for section in BeautifulSoup(html, "html.parser").select("div.section"):
+    document = BeautifulSoup(html, "html.parser")
+    sections = document.select("div.section")
+    if not sections:
+        raise ValueError("the rendered file has no div.section")
+    for section in sections:
         number = str(section["id"])
         heading = html_text(section.select_one(":scope > h4"))
         # A paragraph directly inside the section has no id of its own.
@@ -94,6 +113,117 @@ def regulation_paragraphs(part: str, html: bytes) -> Iterator[Paragraph]:
                 text=html_text(paragraph),
             )
         yield from nested_paragraphs(part, number, section, (heading,))
+    for appendix in document.select("div.appendix"):
+        if not str(appendix["id"]).startswith("Supplement"):
+            yield from appendix_paragraphs(part, appendix)
+
+
+def appendix_paragraphs(part: str, appendix: Tag) -> list[Paragraph]:
+    """The records of one appendix, read from its children in document order.
+
+    A heading printed after the form bodies (A-30 onward) opens a record that the
+    following text and images join; so does an Appendix C heading.
+    """
+    appendix_id = str(appendix["id"])
+    title = form = form_title = ""
+    contents: dict[str, str] = {}
+    printed_forms: set[str] = set()
+    records: list[Paragraph] = []
+    open_record = False
+    untitled_images: list[str] = []
+    headings = 0
+
+    def add(paragraph_id: str, heading_path: tuple[str, ...], text: str) -> None:
+        records.append(
+            Paragraph(
+                paragraph_id=f"{appendix_id}:{paragraph_id}",
+                part=part,
+                section=appendix_id,
+                source="appendix",
+                heading_path=tuple(heading for heading in heading_path if heading),
+                text=text,
+            )
+        )
+
+    for child in appendix.find_all(recursive=False):
+        classes: list[str] = child.get_attribute_list("class")
+        text = html_text(child)
+        form_heading = child.select_one(":scope > p.hd1-paragraph")
+        if child.name == "h4":
+            title = text
+        elif "flush-paragraph-2" in classes:
+            if found := FORM_NUMBER.match(text):
+                contents[found[1]] = text
+        elif child.name == "div" and form_heading:
+            open_record = False
+            form_title = html_text(form_heading)
+            form = found[1] if (found := FORM_NUMBER.match(form_title)) else ""
+            printed_forms.add(form)
+            body = child.select(":scope > p:not(.hd1-paragraph)")
+            if form and body:
+                add(form, (title, form_title), joined(body))
+            if images := image_links(child):
+                if form != UNTITLED_IMAGES_IN:
+                    raise ValueError(f"untitled image under {form_title}")
+                untitled_images = images
+        elif child.name == "div":
+            open_record = False
+            for designator, path, clause in appendix_clauses(
+                appendix_id, child, (title, form_title)
+            ):
+                add(f"{form}{designator}", path, clause)
+        elif "flush-paragraph-1" in classes and (found := FORM_NUMBER.match(text)):
+            form, form_title, open_record = found[1], text, True
+            printed_forms.add(form)
+            add(form, (title,), text)
+        elif "hd2-paragraph" in classes:
+            headings += 1
+            form_title, open_record = text, True
+            add(str(headings), (title, text), "")
+        elif open_record and child.name == "a" and child.find("img"):
+            linked = (*records[-1].images, str(child["href"]))
+            records[-1] = replace(records[-1], images=linked)
+        elif open_record and child.name == "p" and "citation" not in classes:
+            records[-1] = replace(
+                records[-1], text=f"{records[-1].text} {text}".strip()
+            )
+        elif "citation" not in classes:
+            raise ValueError(f"unexpected <{child.name}> in {appendix_id}: {text[:40]}")
+    toc_only = [number for number in contents if number not in printed_forms]
+    if len(toc_only) != len(untitled_images):
+        raise ValueError(
+            f"{len(toc_only)} forms only in the contents of {appendix_id} and "
+            f"{len(untitled_images)} untitled images under {UNTITLED_IMAGES_IN}"
+        )
+    for number, image in zip(toc_only, untitled_images, strict=True):
+        add(number, (title,), contents[number])
+        records[-1] = replace(records[-1], images=(image,))
+    return records
+
+
+def appendix_clauses(
+    appendix_id: str, node: Tag, heading_path: tuple[str, ...]
+) -> Iterator[tuple[str, tuple[str, ...], str]]:
+    """Designator, heading path and text of a model-form clause and its sub-clauses.
+
+    A clause's own paragraphs, such as a bracketed instruction after the clause,
+    are one text.
+    """
+    designator = str(node["id"]).removeprefix(f"p-{appendix_id}")
+    paragraphs = node.select(":scope > p")
+    text = joined(paragraphs)
+    if not text:
+        raise ValueError(f"{appendix_id} {designator} has no paragraph text")
+    if image_links(node):
+        raise ValueError(f"untitled image under {appendix_id} {designator}")
+    designator_text = html_text(node.select_one(":scope > p > .paragraph-hierarchy"))
+    heading = html_text(node.select_one(":scope > p > .paragraph-heading"))
+    label = f"{designator_text} {heading}".strip()
+    if text.removeprefix(label).strip(" —"):
+        yield designator, heading_path, text
+    below = (*heading_path, label) if heading else heading_path
+    for child in node.select(":scope > div[id]"):
+        yield from appendix_clauses(appendix_id, child, below)
 
 
 def nested_paragraphs(
@@ -260,6 +390,14 @@ def marked_text(element: ET.Element) -> str:
     for child in element:
         parts += ["⟨", "".join(child.itertext()), "⟩", child.tail or ""]
     return " ".join("".join(parts).split())
+
+
+def joined(paragraphs: list[Tag]) -> str:
+    return " ".join(html_text(paragraph) for paragraph in paragraphs).strip()
+
+
+def image_links(node: Tag) -> list[str]:
+    return [str(link["href"]) for link in node.find_all("a") if link.find("img")]
 
 
 def plain_text(element: ET.Element | None) -> str:
