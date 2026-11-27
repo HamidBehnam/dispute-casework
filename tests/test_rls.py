@@ -308,3 +308,32 @@ def test_concurrent_searches_return_only_the_rows_of_their_tier(
         visible = set[str]().union(*(rows[label] for label in LABELS[tier]))
         for future in futures:
             assert future.result() == [visible] * SEARCHES_PER_THREAD
+
+
+def test_the_access_label_key_is_enforced_without_a_grant_on_the_labels(
+    database: DatabaseSettings,
+    runner: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    with connect(runner) as connection:
+        granted = connection.execute(
+            "SELECT has_table_privilege(%s, 'corpus.access_labels', 'SELECT')",
+            (LOADER,),
+        ).fetchone()
+    assert granted == (False,)
+    insert = (
+        "INSERT INTO corpus.chunks (chunk_id, content, embedding, content_tsv,"
+        " paragraph_id, part, section, source, legal_status, snapshot,"
+        " access_label, corpus_snapshot) VALUES (gen_random_uuid(), 'probe', %s,"
+        " to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture', 'fixture',"
+        " 'procedure', 'procedure', '2026-01-01', %s, 'label-probe')"
+    )
+    with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
+        loader.execute(
+            "INSERT INTO corpus.corpus_snapshots (snapshot_id, ecfr_date)"
+            " VALUES ('label-probe', '2026-01-01')"
+        )
+        loader.execute(insert, (str([0.0] * 1536), "restricted"))
+        with pytest.raises(psycopg.errors.ForeignKeyViolation, match="access_label"):
+            loader.execute(insert, (str([0.0] * 1536), "secret"))
+        loader.rollback()
