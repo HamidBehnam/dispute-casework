@@ -1,7 +1,8 @@
 """Builds the corpus files of the pinned eCFR snapshot, one step per command.
 
 fetch    download the part as XML and as rendered HTML and start manifest.json
-embed    parse both, write chunks.jsonl and embeddings.npy, complete the manifest
+embed    write the snapshot in one content format into its own snapshot directory:
+         the part, chunks.jsonl, embeddings.npy and the manifest
 load     replace the chunk rows in the database named by DATABASE_URL
 
 embed and load need FOUNDRY_ENDPOINT.
@@ -9,16 +10,17 @@ embed and load need FOUNDRY_ENDPOINT.
 
 import argparse
 import json
+import shutil
 from collections import Counter
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 import numpy as np
 
 from dispute_casework.corpus import (
     CHUNKS,
-    CONTENT_FORMAT_VERSION,
     EMBEDDINGS,
     HTML,
     MANIFEST,
@@ -87,14 +89,15 @@ def fetch(directory: Path) -> None:
     )
 
 
-def embed_corpus(
-    directory: Path, settings: FoundrySettings, procedures_dir: Path
-) -> None:
-    manifest = verified_manifest(directory)
+def corpus_chunks(
+    source: Path, procedures_dir: Path, content_format: str
+) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    """The snapshot's chunk records in one content format, and its manifest with
+    their fields. Nothing is written and nothing is embedded.
+    """
+    manifest = verified_manifest(source)
     require_listed(manifest, XML, HTML)
-    paragraphs = parse_part(
-        (directory / XML).read_bytes(), (directory / HTML).read_bytes()
-    )
+    paragraphs = parse_part((source / XML).read_bytes(), (source / HTML).read_bytes())
     procedures = read_procedures(
         procedures_dir, {paragraph.paragraph_id for paragraph in paragraphs}
     )
@@ -119,30 +122,51 @@ def embed_corpus(
         }
         | labels.get(paragraph.paragraph_id, {})
         for paragraph, content in zip(
-            paragraphs, chunk_contents(paragraphs), strict=True
+            paragraphs, chunk_contents(paragraphs, content_format), strict=True
         )
     ]
+    return chunks, manifest | {
+        "chunks": dict(Counter(chunk["source"] for chunk in chunks)),
+        "parser_version": PARSER_VERSION,
+        "content_format_version": content_format,
+        "procedures": [procedure.version_row() for procedure in procedures],
+        "images": {
+            paragraph.paragraph_id: list(paragraph.images)
+            for paragraph in paragraphs
+            if paragraph.images
+        },
+    }
+
+
+def chunks_jsonl(chunks: list[dict[str, str]]) -> str:
+    return "".join(json.dumps(chunk, ensure_ascii=False) + "\n" for chunk in chunks)
+
+
+def embed_corpus(
+    source: Path,
+    target: Path,
+    settings: FoundrySettings,
+    procedures_dir: Path,
+    content_format: str,
+) -> None:
+    """Writes the snapshot in one content format into its own snapshot directory."""
+    if target.resolve() == source.resolve():
+        raise ValueError(
+            f"{target} is the source snapshot; embed writes a new snapshot directory"
+        )
+    chunks, manifest = corpus_chunks(source, procedures_dir, content_format)
     vectors = embed(settings, [chunk["content"] for chunk in chunks])
-    (directory / CHUNKS).write_text(
-        "".join(json.dumps(chunk, ensure_ascii=False) + "\n" for chunk in chunks),
-        encoding="utf-8",
-    )
-    np.save(directory / EMBEDDINGS, np.asarray(vectors, dtype=np.float32))
+    target.mkdir(parents=True, exist_ok=True)
+    for name in (XML, HTML):
+        shutil.copyfile(source / name, target / name)
+    (target / CHUNKS).write_text(chunks_jsonl(chunks), encoding="utf-8")
+    np.save(target / EMBEDDINGS, np.asarray(vectors, dtype=np.float32))
     write_manifest(
-        directory,
+        target,
         manifest
         | {
-            "files": manifest["files"]
-            | {name: sha256(directory / name) for name in (CHUNKS, EMBEDDINGS)},
-            "chunks": dict(Counter(chunk["source"] for chunk in chunks)),
-            "parser_version": PARSER_VERSION,
-            "content_format_version": CONTENT_FORMAT_VERSION,
-            "procedures": [procedure.version_row() for procedure in procedures],
-            "images": {
-                paragraph.paragraph_id: list(paragraph.images)
-                for paragraph in paragraphs
-                if paragraph.images
-            },
+            "files": {name: manifest["files"][name] for name in (XML, HTML)}
+            | {name: sha256(target / name) for name in (CHUNKS, EMBEDDINGS)},
             "embedding": {
                 "model": EMBEDDING_DEPLOYMENT,
                 "deployment_version": EMBEDDING_DEPLOYMENT_VERSION,
@@ -163,12 +187,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=["fetch", "embed", "load"])
-    match parser.parse_args().command:
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("fetch")
+    embed_command = commands.add_parser("embed")
+    embed_command.add_argument("content_format")
+    embed_command.add_argument("target", type=Path)
+    commands.add_parser("load")
+    arguments = parser.parse_args()
+    match arguments.command:
         case "fetch":
             fetch(SNAPSHOT_DIR)
         case "embed":
-            embed_corpus(SNAPSHOT_DIR, FoundrySettings(), PROCEDURES_DIR)
+            embed_corpus(
+                SNAPSHOT_DIR,
+                arguments.target,
+                FoundrySettings(),
+                PROCEDURES_DIR,
+                arguments.content_format,
+            )
         case "load":
             load(DatabaseSettings(), SNAPSHOT_DIR, FoundrySettings())
 

@@ -40,13 +40,10 @@ XML = f"part-{PART}.xml"
 HTML = f"part-{PART}.html"
 CHUNKS = "chunks.jsonl"
 EMBEDDINGS = "embeddings.npy"
-CONTENT_FORMAT_VERSION = "2"
 LAST_DESIGNATOR = re.compile(r"(.*\S)\([^()]+\)")
 
 
-def chunk_contents(
-    paragraphs: list[Paragraph], content_format: str = CONTENT_FORMAT_VERSION
-) -> list[str]:
+def chunk_contents(paragraphs: list[Paragraph], content_format: str) -> list[str]:
     """The one string per paragraph that is embedded, keyword-indexed and reranked.
 
     Format 1 is the paragraph ID, the heading path and the text, one per line.
