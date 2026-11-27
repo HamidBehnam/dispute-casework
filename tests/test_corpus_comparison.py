@@ -61,6 +61,11 @@ CUT_BY_LIMIT = (
     "rows tied with the 40th row of this leg may have been cut by the LIMIT "
     "and are not carried"
 )
+REPLAY = (
+    "each arm's replay loads exactly as recorded, alone into an emptied table, "
+    "in the order S2, N1, N2; a later change of the table's layout or of the "
+    "load order can stop the cassette matching"
+)
 RERANK_NOT_CARRIED = (
     "the rerank response returns relevance scores for the top 5 only (top_n=5)"
 )
@@ -276,6 +281,7 @@ def results(measured: dict[str, list[ArmOutcome]]) -> dict[str, Any]:
         "ties": {
             "addition": "reported addition, made before the live run",
             "statement": NOT_EVERY_ORDER,
+            "replay": REPLAY,
             "arms": {arm: tie_report(outcomes) for arm, outcomes in measured.items()},
         },
         "queries": [
@@ -480,6 +486,7 @@ def test_the_instrument_records_every_outcome(
     assert met["gates"]["G1_rerank_stage"]["verdict"] == "met"
     assert met["gates"]["G2_retrieval_stage"]["verdict"] == "met"
     assert met["ships"] is True and met["default_arm"] == "N2"
+    assert failing["ties"]["replay"] == REPLAY
     assert len(failing["queries"]) == 5
     assert failing["arms"]["N1"]["gate_strata"]["hybrid_recall_at_20"]["expected"] == 4
 
