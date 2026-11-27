@@ -26,7 +26,11 @@ from dataclasses import dataclass, replace
 from bs4 import BeautifulSoup, Tag
 
 PARSER_VERSION = "2"
-LEGAL_STATUS = {"regulation": "binding", "commentary": "official_interpretation"}
+LEGAL_STATUS = {
+    "regulation": "binding",
+    "commentary": "official_interpretation",
+    "procedure": "no_legal_force",
+}
 # Use of the model clauses protects an institution from liability (Supplement I,
 # Appendix A comment 2); Appendix C is codified text like the sections.
 APPENDIX_LEGAL_STATUS = {"A": "model_form", "C": "binding"}

@@ -13,6 +13,7 @@ from dispute_casework.corpus import SNAPSHOT_DIR, verified_manifest
 from dispute_casework.corpus_build import embed_corpus, fetch
 from dispute_casework.database import DatabaseSettings
 from dispute_casework.foundry import FoundrySettings
+from dispute_casework.procedures import PROCEDURES_DIR
 
 
 def ecfr(renderer_status: int) -> httpx.MockTransport:
@@ -69,7 +70,9 @@ def test_interrupted_embed_leaves_the_snapshot_matching_its_manifest(
         corpus_build, "embed", Mock(side_effect=RuntimeError("interrupted"))
     )
     with pytest.raises(RuntimeError, match="interrupted"):
-        embed_corpus(directory, FoundrySettings(endpoint="https://unused", key="k"))
+        embed_corpus(
+            directory, FoundrySettings(endpoint="https://unused", key="k"), tmp_path
+        )
     verified_manifest(directory)
 
 
@@ -105,6 +108,24 @@ def test_embed_refuses_a_source_file_the_manifest_does_not_list(
     parse = Mock()
     monkeypatch.setattr(corpus_build, "parse_part", parse)
     with pytest.raises(ValueError, match=f"{unlisted} has no sha256"):
-        embed_corpus(directory, FoundrySettings(endpoint="https://unused", key="k"))
+        embed_corpus(
+            directory, FoundrySettings(endpoint="https://unused", key="k"), tmp_path
+        )
     parse.assert_not_called()
+    embed.assert_not_called()
+
+
+def test_embed_refuses_a_procedure_that_has_not_been_reviewed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "snapshot"
+    shutil.copytree(SNAPSHOT_DIR, directory)
+    embed = Mock()
+    monkeypatch.setattr(corpus_build, "embed", embed)
+    with pytest.raises(ValueError, match="procedures not yet reviewed"):
+        embed_corpus(
+            directory,
+            FoundrySettings(endpoint="https://unused", key="k"),
+            PROCEDURES_DIR,
+        )
     embed.assert_not_called()
