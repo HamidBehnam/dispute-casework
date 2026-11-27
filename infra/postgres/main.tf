@@ -24,7 +24,7 @@ resource "azurerm_postgresql_flexible_server" "dcw" {
   name                          = "psql-dcw-cus"
   resource_group_name           = data.azurerm_resource_group.dcw.name
   location                      = "centralus"
-  version                       = "17"
+  version                       = "18"
   sku_name                      = "B_Standard_B1ms"
   storage_mb                    = 32768
   public_network_access_enabled = true
