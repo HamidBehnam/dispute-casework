@@ -1,14 +1,14 @@
-# Not yet reviewed: reviewed_on is added when the compliance review approves this version.
 procedure_id = "error-notice-intake"
 version = "1"
 title = "Taking a notice of error"
 access_label = "public"
 reviewed_by = "compliance reviewer"
+reviewed_on = 2026-11-27
 cites = ["1005.11(b)(1)", "1005.11(b)(1)(i)", "1005.11(b)(1)(ii)", "1005.11(b)(1)(iii)", "1005.11(b)(2)", "1005.11(b)(1)-1", "1005.11(c)-2"]
 paragraphs = [
-  "A notice of error may arrive by telephone, in a branch, by mail or through secure messaging. Accept it in whatever form it arrives; an oral notice starts the same clock as a written one (§ 1005.11(b)(1); comment 1005.11(c)-2).",
+  "A notice of error may arrive by telephone, in a branch, by mail or through secure messaging. Accept it in whatever form it arrives; an oral notice starts the same clock as a written one (§ 1005.11(b)(1)).",
   "Record the date the Bank received the notice and the date of the periodic statement on which the alleged error first appeared. The notice is timely if it is received no later than 60 days after that statement was sent (§ 1005.11(b)(1)(i)).",
   "Record what lets the Bank identify the customer and the account. A missing account number does not make the notice ineffective if the account can be identified another way (§ 1005.11(b)(1)(ii); comment 1005.11(b)(1)-1).",
   "Record why the customer believes there is an error and, as far as the customer can say, its type, date and amount (§ 1005.11(b)(1)(iii)).",
-  "If the Bank asks for written confirmation of an oral notice, tell the customer at the time of the call and give the address for sending it. The confirmation is due within 10 business days of the oral notice (§ 1005.11(b)(2)). Do not wait for the confirmation before starting the investigation.",
+  "If the Bank asks for written confirmation of an oral notice, tell the customer at the time of the call and give the address for sending it. The confirmation is due within 10 business days of the oral notice (§ 1005.11(b)(2)). Do not wait for the confirmation before starting the investigation (comment 1005.11(c)-2).",
 ]

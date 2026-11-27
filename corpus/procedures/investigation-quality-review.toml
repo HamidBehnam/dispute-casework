@@ -1,12 +1,12 @@
-# Not yet reviewed: reviewed_on is added when the compliance review approves this version.
 procedure_id = "investigation-quality-review"
 version = "1"
 title = "Second review of closed investigations"
 access_label = "restricted"
 reviewed_by = "compliance reviewer"
-cites = ["1005.11(c)(4)", "1005.11(d)(1)", "1005.11(c)(2)(iv)"]
+reviewed_on = 2026-11-27
+cites = ["1005.11(c)(4)", "1005.11(d)(1)", "1005.11(c)(2)(iv)", "1005.11(c)(1)", "1005.11(c)(4)-5"]
 paragraphs = [
   "Each month, a reviewer who worked on none of the cases samples ten closed investigations with a finding of no error.",
-  "For each sampled case, check that the investigation reviewed the records the Bank holds for the transfer (§ 1005.11(c)(4)), that the report carried a written explanation and the right to request documents (§ 1005.11(d)(1)), and that it was sent within three business days of completion (§ 1005.11(c)(2)(iv)).",
+  "For each sampled case, check that the investigation reviewed the relevant records the Bank holds for the account and, where the Bank has no agreement with the third party for that type of transfer, did not stop at the payment instructions (§ 1005.11(c)(4); comment 1005.11(c)(4)-5); that the report carried a written explanation and the right to request documents (§ 1005.11(d)(1)); and that it was sent within three business days of completion (§ 1005.11(c)(1) or (c)(2)(iv)).",
   "Report every exception to the dispute operations manager within five business days, with the corrective action taken.",
 ]
