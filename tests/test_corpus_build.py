@@ -103,13 +103,15 @@ def test_embed_refuses_a_source_file_the_manifest_does_not_list(
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     del manifest["files"][unlisted]
     (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    embed = Mock()
+    embed = Mock(return_value=[])
     monkeypatch.setattr(corpus_build, "embed", embed)
-    parse = Mock()
+    parse = Mock(return_value=[])
     monkeypatch.setattr(corpus_build, "parse_part", parse)
+    procedures = tmp_path / "procedures"
+    procedures.mkdir()
     with pytest.raises(ValueError, match=f"{unlisted} has no sha256"):
         embed_corpus(
-            directory, FoundrySettings(endpoint="https://unused", key="k"), tmp_path
+            directory, FoundrySettings(endpoint="https://unused", key="k"), procedures
         )
     parse.assert_not_called()
     embed.assert_not_called()
