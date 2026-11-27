@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from statistics import fmean
 from typing import Any
+from unittest.mock import ANY
 
 import numpy as np
 import numpy.typing as npt
@@ -20,7 +21,7 @@ import pytest
 from langchain_core.documents import Document
 from langchain_postgres import PGEngine, PGVectorStore
 from scipy.stats import binomtest, bootstrap
-from test_exit import Outcome, Query, paragraph_ids, scores
+from test_exit import Outcome, Query, cell, paragraph_ids, rank, scores
 from test_rls import EMBEDDING, insert_snapshot
 
 from dispute_casework.corpus import SNAPSHOT_DIR, activate, load
@@ -109,30 +110,45 @@ def mean_difference(
 
 
 def results(arms: dict[str, list[Outcome]]) -> dict[str, Any]:
-    """The results file: per-query ranks, the gates, the reported comparisons."""
-    gated = {arm: gate_only(outcomes) for arm, outcomes in arms.items()}
+    """The results file: per-stratum cells, the gates, the reported comparisons."""
+    cuts = ((FUSED, 20), (FUSED, 5), (RERANKED, 5))
     recalls = {
         (arm, path, k): scores(outcomes, path, k)
-        for arm, outcomes in gated.items()
-        for path, k in ((FUSED, 20), (FUSED, 5), (RERANKED, 5))
+        for arm, outcomes in arms.items()
+        for path, k in cuts
     }
+    strata = {outcome.query.stratum: None for outcome in arms["N1"]}
+    members = {
+        stratum: [
+            number
+            for number, outcome in enumerate(arms["N1"])
+            if outcome.query.stratum == stratum
+        ]
+        for stratum in strata
+    }
+    gated = [number for stratum in GATE_STRATA for number in members[stratum]]
+
+    def summary(arm: str, path: str, k: int, numbers: list[int]) -> dict[str, Any]:
+        return cell(
+            [arms[arm][number] for number in numbers],
+            path,
+            k,
+            [recalls[(arm, path, k)][number] for number in numbers],
+        )
+
+    def compared(
+        x: str, y: str, path: str, k: int, numbers: list[int]
+    ) -> dict[str, Any]:
+        return paired(
+            [recalls[(x, path, k)][number] for number in numbers],
+            [recalls[(y, path, k)][number] for number in numbers],
+        )
+
     gates = {
-        "G1_rerank_stage": paired(
-            recalls[("N2", RERANKED, 5)], recalls[("N1", RERANKED, 5)]
-        ),
-        "G2_retrieval_stage": paired(
-            recalls[("N2", FUSED, 20)], recalls[("N1", FUSED, 20)]
-        ),
+        "G1_rerank_stage": compared("N2", "N1", RERANKED, 5, gated),
+        "G2_retrieval_stage": compared("N2", "N1", FUSED, 20, gated),
     }
-    hierarchical = [
-        number
-        for number, outcome in enumerate(gated["N1"])
-        if outcome.query.stratum == "hierarchical"
-    ]
-    r1 = paired(
-        [recalls[("N2", RERANKED, 5)][number] for number in hierarchical],
-        [recalls[("N1", RERANKED, 5)][number] for number in hierarchical],
-    )
+    r1 = compared("N2", "N1", RERANKED, 5, members["hierarchical"])
     ships = all(gate["verdict"] == "met" for gate in gates.values())
     return {
         "method": {
@@ -143,8 +159,17 @@ def results(arms: dict[str, list[Outcome]]) -> dict[str, Any]:
         },
         "arms": {
             arm: {
-                f"{path}_recall_at_{k}": cell(recalls[(arm, path, k)])
-                for path, k in ((FUSED, 20), (FUSED, 5), (RERANKED, 5))
+                "gate_strata": {
+                    f"{path}_recall_at_{k}": summary(arm, path, k, gated)
+                    for path, k in cuts
+                },
+                "strata": {
+                    stratum: {
+                        f"{path}_recall_at_{k}": summary(arm, path, k, numbers)
+                        for path, k in cuts
+                    }
+                    for stratum, numbers in members.items()
+                },
             }
             for arm in arms
         },
@@ -157,16 +182,18 @@ def results(arms: dict[str, list[Outcome]]) -> dict[str, Any]:
                 and r1["sign_test_p"] < 0.05
             },
             "R2_against_step_2": {
-                f"{arm}_{path}_at_{k}": paired(
-                    recalls[(arm, path, k)], recalls[("S2", path, k)]
-                )
+                f"{arm}_{path}_at_{k}": compared(arm, "S2", path, k, gated)
                 for arm in ("N1", "N2")
                 for path, k in ((FUSED, 20), (RERANKED, 5))
             },
             "R3_gate_d_on_N2": {
-                "recall_at_5_after_rerank": fmean(recalls[("N2", RERANKED, 5)]),
+                "recall_at_5_after_rerank": fmean(
+                    recalls[("N2", RERANKED, 5)][number] for number in gated
+                ),
                 "threshold": GATE_D_THRESHOLD,
-                "fused_recall_at_5": fmean(recalls[("N2", FUSED, 5)]),
+                "fused_recall_at_5": fmean(
+                    recalls[("N2", FUSED, 5)][number] for number in gated
+                ),
             },
         },
         "ships": ships,
@@ -177,41 +204,18 @@ def results(arms: dict[str, list[Outcome]]) -> dict[str, Any]:
                 "stratum": outcome.query.stratum,
                 "ranks": {
                     paragraph_id: {
-                        f"{arm}_{path}": rank_of(paragraph_id, gated[arm][number], path)
+                        f"{arm}_{path}": rank(
+                            paragraph_id, arms[arm][number].ranked[path]
+                        )
                         for arm in arms
                         for path in (FUSED, RERANKED)
                     }
                     for paragraph_id in outcome.query.expected
                 },
             }
-            for number, outcome in enumerate(gated["N1"])
+            for number, outcome in enumerate(arms["N1"])
         ],
     }
-
-
-def cell(recalls: list[float]) -> dict[str, Any]:
-    complete = sum(value == 1.0 for value in recalls)
-    interval = binomtest(complete, len(recalls)).proportion_ci(
-        confidence_level=CONFIDENCE_LEVEL, method="wilson"
-    )
-    return {
-        "mean_recall": fmean(recalls),
-        "queries": len(recalls),
-        "queries_with_every_expected_id": complete,
-        "share_of_queries_with_every_expected_id_interval": [
-            interval.low,
-            interval.high,
-        ],
-    }
-
-
-def gate_only(outcomes: list[Outcome]) -> list[Outcome]:
-    return [outcome for outcome in outcomes if outcome.query.stratum in GATE_STRATA]
-
-
-def rank_of(paragraph_id: str, outcome: Outcome, path: str) -> int | None:
-    ranked = outcome.ranked[path]
-    return ranked.index(paragraph_id) + 1 if paragraph_id in ranked else None
 
 
 INSTRUMENT_QUERIES = [
@@ -266,6 +270,14 @@ def test_the_instrument_records_every_outcome(
         query["stratum"] + ":" + next(iter(query["ranks"])): query["ranks"]
         for query in failing["queries"]
     }
+    assert ranks["citation:citation-1"]["citation-1"]["N1_hybrid_rerank"] is not None
+    assert failing["arms"]["N1"]["strata"]["citation"]["hybrid_recall_at_20"] == {
+        "mean_recall": 1.0,
+        "found": 1,
+        "expected": 1,
+        "queries_with_every_expected_id": 1,
+        "share_of_queries_with_every_expected_id_interval": ANY,
+    }
     assert ranks["exact-term:in-y-only"]["in-y-only"]["N2_hybrid_rerank"] is None
     assert ranks["exact-term:in-y-only"]["in-y-only"]["N1_hybrid_rerank"] is not None
     assert ranks["paraphrased:in-neither"]["in-neither"] == {
@@ -280,4 +292,5 @@ def test_the_instrument_records_every_outcome(
     assert met["gates"]["G1_rerank_stage"]["verdict"] == "met"
     assert met["gates"]["G2_retrieval_stage"]["verdict"] == "met"
     assert met["ships"] is True and met["default_arm"] == "N2"
-    assert len(failing["queries"]) == 4
+    assert len(failing["queries"]) == 5
+    assert failing["arms"]["N1"]["gate_strata"]["hybrid_recall_at_20"]["expected"] == 4
