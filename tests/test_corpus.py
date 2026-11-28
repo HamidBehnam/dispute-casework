@@ -740,7 +740,7 @@ def test_load_refuses_a_manifest_that_lists_a_procedure_twice(tmp_path: Path) ->
         load(UNREACHED, directory, UNUSED)
 
 
-def test_a_load_holds_the_load_lock_while_it_inserts(
+def test_a_load_holds_the_load_lock_while_it_inserts_and_deletes(
     reloaded: None,
     database: DatabaseSettings,
     loader_grant: Callable[[], AbstractContextManager[None]],
@@ -749,23 +749,28 @@ def test_a_load_holds_the_load_lock_while_it_inserts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     taken = []
-    insert = PGVectorStore.add_embeddings
 
-    def try_the_lock_then_insert(
-        self: PGVectorStore, *args: Any, **kw: Any
-    ) -> list[str]:
-        with connect(database, options=f"-c role={LOADER}") as second:
-            (locked,) = second.execute(
-                "SELECT pg_try_advisory_lock(%s)", (LOAD_LOCK,)
-            ).fetchone() or (None,)
-        taken.append(locked)
-        return insert(self, *args, **kw)
+    def try_the_lock_then(
+        call: Callable[..., Any],
+    ) -> Callable[..., Any]:
+        def tried(self: PGVectorStore, *args: Any, **kw: Any) -> Any:
+            with connect(database, options=f"-c role={LOADER}") as second:
+                (locked,) = second.execute(
+                    "SELECT pg_try_advisory_lock(%s)", (LOAD_LOCK,)
+                ).fetchone() or (None,)
+            taken.append(locked)
+            return call(self, *args, **kw)
+
+        return tried
 
     directory = edited_copy(tmp_path, lambda m: m.update(label="held"))
     with monkeypatch.context() as patched, loader_grant():
-        patched.setattr(PGVectorStore, "add_embeddings", try_the_lock_then_insert)
+        for name in ("add_embeddings", "delete"):
+            patched.setattr(
+                PGVectorStore, name, try_the_lock_then(getattr(PGVectorStore, name))
+            )
         load(database, directory, settings)
-    assert taken == [False]
+    assert taken == [False, False]
 
 
 def test_a_load_whose_lock_session_ends_is_not_activated(

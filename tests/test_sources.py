@@ -183,12 +183,29 @@ def test_a_failed_download_writes_nothing(
 
 
 def test_fetch_refuses_bytes_other_than_the_recorded_ones(
-    archive: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = hashes(archive)
+    monkeypatch.setattr(
+        sources,
+        "SOURCES",
+        [Source(f"{name}.pdf", f"https://example.test/{name}.pdf") for name in "abc"],
+    )
+    archive = tmp_path / "sources"
     monkeypatch.setattr(
         httpx, "Client", partial(httpx.Client, transport=pdfs("application/pdf"))
     )
-    with pytest.raises(ValueError, match="other bytes than sources.json"):
+    fetch(archive)
+    before = hashes(archive)
+
+    def last_changed(request: httpx.Request) -> httpx.Response:
+        content = b"%PDF-" + request.url.path.encode()
+        if request.url.path == "/c.pdf":
+            content += b" changed"
+        return httpx.Response(
+            200, content=content, headers={"content-type": "application/pdf"}
+        )
+
+    monkeypatch.setattr(httpx, "Client", answering(last_changed))
+    with pytest.raises(ValueError, match="c.pdf answered other bytes"):
         fetch(archive)
     assert hashes(archive) == before
