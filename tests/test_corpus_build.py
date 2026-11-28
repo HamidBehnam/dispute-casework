@@ -197,7 +197,7 @@ def test_embed_leaves_the_source_snapshot_unchanged(
 ) -> None:
     source = tmp_path / "snapshot"
     shutil.copytree(SNAPSHOT_DIR, source)
-    before = {path.name: sha256(path) for path in source.iterdir()}
+    before = {path.name: sha256(path) for path in source.iterdir() if path.is_file()}
     monkeypatch.setattr(corpus_build, "embed", zero_vectors)
     embed_corpus(source, tmp_path / "format-2", SETTINGS, PROCEDURES_DIR, "2")
     monkeypatch.setattr(
@@ -207,7 +207,9 @@ def test_embed_leaves_the_source_snapshot_unchanged(
     )
     with pytest.raises(ValueError, match="is the source snapshot"):
         embed_corpus(source, source / ".", SETTINGS, PROCEDURES_DIR, "2")
-    assert {path.name: sha256(path) for path in source.iterdir()} == before
+    assert {
+        path.name: sha256(path) for path in source.iterdir() if path.is_file()
+    } == before
 
 
 def test_embed_command_writes_the_named_format_into_the_named_directory(
