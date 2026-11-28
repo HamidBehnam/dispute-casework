@@ -83,10 +83,13 @@ def test_a_procedure_with_a_wrong_field_is_refused(
         )
 
 
-def test_one_procedure_version_in_two_files_is_refused(tmp_path: Path) -> None:
+def test_two_files_of_one_procedure_are_refused(tmp_path: Path) -> None:
     write(tmp_path, "a.toml", VALID)
-    with pytest.raises(ValueError, match="more than one file"):
-        read_procedures(write(tmp_path, "b.toml", VALID), PARAGRAPH_IDS)
+    write(tmp_path, "b.toml", VALID.replace('version = "1"', 'version = "2"'))
+    with pytest.raises(
+        ValueError, match=r"\{'error-notice-intake': \['a.toml', 'b.toml'\]\}"
+    ):
+        read_procedures(tmp_path, PARAGRAPH_IDS)
 
 
 def test_a_procedure_without_a_review_date_is_refused_and_one_with_it_passes(
