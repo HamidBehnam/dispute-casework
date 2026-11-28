@@ -31,7 +31,14 @@ from test_exit import Outcome, Query, cell, paragraph_ids, rank, scores
 from test_rls import EMBEDDING, insert_snapshot
 
 from dispute_casework import retrieval
-from dispute_casework.corpus import SNAPSHOT, SNAPSHOT_DIR, activate, load
+from dispute_casework.corpus import (
+    DEFAULT_SNAPSHOT_DIR,
+    SNAPSHOT,
+    SNAPSHOT_DIR,
+    activate,
+    load,
+    verified_manifest,
+)
 from dispute_casework.database import DatabaseSettings, connect
 from dispute_casework.foundry import FoundrySettings, reranker
 from dispute_casework.retrieval import (
@@ -569,6 +576,7 @@ ARM_DIRECTORIES = {
     "N1": Path("corpus/ecfr") / f"{SNAPSHOT}-content-format-1",
     "N2": Path("corpus/ecfr") / f"{SNAPSHOT}-content-format-2",
 }
+ARM_FORMATS = {"S2": "1", "N1": "1", "N2": "2"}
 COMPARISON = Path(__file__).parents[1] / "docs/results/0011-corpus-comparison.json"
 QUERIES_08 = [
     Query(query["stratum"], query["text"], query["expected"], query["keywords"])
@@ -628,3 +636,10 @@ def test_the_comparison_results_file_is_current(
             f"{COMPARISON} is not what the recorded run produces; "
             f"the regenerated file is {regenerated}"
         )
+
+
+def test_the_default_snapshot_is_the_published_default_arm() -> None:
+    default_arm = json.loads(COMPARISON.read_text(encoding="utf-8"))["default_arm"]
+    assert DEFAULT_SNAPSHOT_DIR == ARM_DIRECTORIES[default_arm]
+    manifest = verified_manifest(DEFAULT_SNAPSHOT_DIR)
+    assert manifest["content_format_version"] == ARM_FORMATS[default_arm]
