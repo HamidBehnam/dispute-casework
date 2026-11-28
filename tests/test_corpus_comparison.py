@@ -22,12 +22,13 @@ from unittest.mock import ANY, patch
 import numpy as np
 import numpy.typing as npt
 import pytest
+from deepeval.test_case import LLMTestCase
 from langchain_core.documents import Document
 from langchain_postgres import PGEngine, PGVectorStore
 from langchain_postgres.v2.hybrid_search_config import reciprocal_rank_fusion
 from langchain_postgres.v2.indexes import DistanceStrategy
 from scipy.stats import binomtest, bootstrap
-from test_exit import Outcome, Query, cell, paragraph_ids, rank, scores
+from test_exit import Outcome, Query, RecallAtK, cell, paragraph_ids, rank, scores
 from test_rls import EMBEDDING, insert_snapshot
 
 from dispute_casework import retrieval
@@ -423,7 +424,12 @@ def leg_has_ties(leg: list[dict[str, Any]]) -> bool:
 
 
 def recall_at(ranked: list[str], expected: set[str], k: int) -> float:
-    return len(expected & set(ranked[:k])) / len(expected)
+    """Recall@k of one order, scored by the comparison's metric through ir-measures."""
+    return RecallAtK(k).measure(
+        LLMTestCase(
+            input="tie order", context=sorted(expected), retrieval_context=ranked
+        )
+    )
 
 
 INSTRUMENT_QUERIES = [
