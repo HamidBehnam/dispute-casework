@@ -61,6 +61,13 @@ EMBEDDING_DEPLOYMENT_VERSION = "1"
 
 
 def fetch(directory: Path) -> None:
+    if (directory / MANIFEST).exists():
+        raise ValueError(
+            f"{directory} already holds a manifest;"
+            " fetch writes a new snapshot directory"
+        )
+    if not directory.parent.is_dir():
+        raise FileNotFoundError(f"{directory.parent} does not exist")
     # The renderer answers with a redirect to the same content addressed by chapter.
     with httpx.Client(timeout=60, follow_redirects=True) as client:
         xml = client.get(
@@ -76,7 +83,7 @@ def fetch(directory: Path) -> None:
         )
     for response in (xml, html, versions):
         response.raise_for_status()
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(exist_ok=True)
     (directory / XML).write_bytes(xml.content)
     (directory / HTML).write_bytes(html.content)
     write_manifest(
