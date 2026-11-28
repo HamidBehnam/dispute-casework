@@ -620,16 +620,12 @@ def compared_arms(
         load(database, SNAPSHOT_DIR, settings)
 
 
-@pytest.mark.skipif(
-    not all(directory.exists() for directory in ARM_DIRECTORIES.values()),
-    reason="the N1 and N2 snapshot directories are written by the embed command",
-)
 @pytest.mark.vcr
 def test_the_comparison_results_file_is_current(
     compared_arms: dict[str, list[ArmOutcome]], tmp_path: Path
 ) -> None:
     generated = json.dumps(results(compared_arms), indent=2, sort_keys=True) + "\n"
-    if not COMPARISON.exists() or generated != COMPARISON.read_text(encoding="utf-8"):
+    if generated != COMPARISON.read_text(encoding="utf-8"):
         regenerated = tmp_path / COMPARISON.name
         regenerated.write_text(generated, encoding="utf-8")
         pytest.fail(
