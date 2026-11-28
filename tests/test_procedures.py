@@ -39,7 +39,7 @@ def write(directory: Path, name: str, text: str) -> Path:
 def test_the_committed_procedures_cite_only_ids_of_the_part() -> None:
     procedures = read_procedures(PROCEDURES_DIR, PARAGRAPH_IDS)
     assert len(procedures) == 10
-    assert sorted(p.record.access_label for p in procedures).count("restricted") == 3
+    assert [p.record.access_label for p in procedures].count("restricted") == 3
     assert {p.record.reviewed_by for p in procedures} == {"compliance reviewer"}
 
 
