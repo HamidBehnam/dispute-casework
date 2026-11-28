@@ -5,9 +5,11 @@ embeddings.npy (float32, row-aligned with chunks.jsonl), the procedure files
 its chunks were built from in procedures/, and manifest.json, which records the
 sha256 of each of them.
 
-A load inserts the snapshot's rows beside the live ones and then makes it the
-active snapshot in one transaction; the tiers see only the active snapshot's
-rows, so a load that stops part way changes nothing they can read.
+A load holds an advisory lock for its whole run, so a second load is refused
+while it runs. It records the snapshot and its procedure versions, inserts the
+snapshot's rows beside the live ones and then makes it the active snapshot in
+one transaction; the tiers see only the active snapshot's rows, so a load that
+stops part way changes nothing they can read.
 """
 
 import asyncio
@@ -22,6 +24,7 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
+from psycopg import Connection
 
 from dispute_casework.database import LOADER, DatabaseSettings, connect, engine
 from dispute_casework.ecfr import Paragraph
@@ -43,6 +46,8 @@ HTML = f"part-{PART}.html"
 CHUNKS = "chunks.jsonl"
 EMBEDDINGS = "embeddings.npy"
 PROCEDURES = "procedures"
+# Any bigint other than the one langchain-postgres takes around CREATE EXTENSION.
+LOAD_LOCK = 1_005_000_008
 LAST_DESIGNATOR = re.compile(r"(.*\S)\([^()]+\)")
 
 
@@ -182,47 +187,76 @@ def load(
     """Loads the snapshot as the loader role and makes it the one the tiers see."""
     manifest, chunks, vectors = read_corpus(directory)
     snapshot_id = sha256(directory / MANIFEST)
-    with connect(database, options=f"-c role={LOADER}") as connection:
-        connection.execute(
-            f"INSERT INTO {SCHEMA}.corpus_snapshots (snapshot_id, ecfr_date)"
-            " VALUES (%s, %s) ON CONFLICT (snapshot_id) DO NOTHING",
-            (snapshot_id, manifest["snapshot"]),
-        )
-    loader = engine(database, pool_size=1, max_overflow=0, options=f"-c role={LOADER}")
-    try:
-        store = open_store(loader, settings)
-        store.add_embeddings(
-            texts=[chunk["content"] for chunk in chunks],
-            embeddings=vectors.tolist(),
-            metadatas=[
-                {name: chunk[name] for name in METADATA_COLUMNS if name in chunk}
-                | {
-                    "snapshot": date.fromisoformat(manifest["snapshot"]),
-                    "access_label": chunk.get("access_label", "public"),
-                    "corpus_snapshot": snapshot_id,
-                }
-                for chunk in chunks
-            ],
-            ids=[
-                str(
-                    uuid.uuid5(
-                        uuid.NAMESPACE_URL, f"{snapshot_id}:{chunk['paragraph_id']}"
-                    )
+    with connect(database, options=f"-c role={LOADER}", autocommit=True) as connection:
+        locked = connection.execute(
+            "SELECT pg_try_advisory_lock(%s)", (LOAD_LOCK,)
+        ).fetchone()
+        if locked != (True,):
+            raise RuntimeError("another corpus load is running")
+        with connection.transaction():
+            connection.execute(
+                f"INSERT INTO {SCHEMA}.corpus_snapshots (snapshot_id, ecfr_date)"
+                " VALUES (%s, %s) ON CONFLICT (snapshot_id) DO NOTHING",
+                (snapshot_id, manifest["snapshot"]),
+            )
+            for procedure in manifest.get("procedures", []):
+                connection.execute(
+                    f"INSERT INTO {SCHEMA}.procedure_versions (procedure_id,"
+                    " version, access_label, reviewed_by, reviewed_on, sha256)"
+                    " VALUES (%(procedure_id)s, %(version)s, %(access_label)s,"
+                    " %(reviewed_by)s, %(reviewed_on)s, %(sha256)s)"
+                    " ON CONFLICT (procedure_id, version) DO NOTHING",
+                    procedure,
                 )
-                for chunk in chunks
-            ],
+                recorded = connection.execute(
+                    f"SELECT sha256 FROM {SCHEMA}.procedure_versions"
+                    " WHERE procedure_id = %s AND version = %s",
+                    (procedure["procedure_id"], procedure["version"]),
+                ).fetchone()
+                if recorded != (procedure["sha256"],):
+                    raise ValueError(
+                        f"procedure {procedure['procedure_id']} version"
+                        f" {procedure['version']} was loaded before with other content"
+                    )
+        loader = engine(
+            database, pool_size=1, max_overflow=0, options=f"-c role={LOADER}"
         )
-        activate(database, snapshot_id, manifest)
-        store.delete(filter={"corpus_snapshot": {"$ne": snapshot_id}})
-    finally:
-        asyncio.run(loader.close())
+        try:
+            store = open_store(loader, settings)
+            store.add_embeddings(
+                texts=[chunk["content"] for chunk in chunks],
+                embeddings=vectors.tolist(),
+                metadatas=[
+                    {name: chunk[name] for name in METADATA_COLUMNS if name in chunk}
+                    | {
+                        "snapshot": date.fromisoformat(manifest["snapshot"]),
+                        "access_label": chunk.get("access_label", "public"),
+                        "corpus_snapshot": snapshot_id,
+                    }
+                    for chunk in chunks
+                ],
+                ids=[
+                    str(
+                        uuid.uuid5(
+                            uuid.NAMESPACE_URL,
+                            f"{snapshot_id}:{chunk['paragraph_id']}",
+                        )
+                    )
+                    for chunk in chunks
+                ],
+            )
+            activate(connection, snapshot_id, manifest)
+            store.delete(filter={"corpus_snapshot": {"$ne": snapshot_id}})
+        finally:
+            asyncio.run(loader.close())
 
 
 def activate(
-    database: DatabaseSettings, snapshot_id: str, manifest: dict[str, Any]
+    connection: Connection[Any], snapshot_id: str, manifest: dict[str, Any]
 ) -> None:
-    """Checks the loaded rows against the manifest and makes the snapshot active."""
-    with connect(database, options=f"-c role={LOADER}") as connection:
+    """Checks the loaded rows against the manifest and makes the snapshot active,
+    in one transaction on the loader connection given."""
+    with connection.transaction():
         loaded = dict(
             connection.execute(
                 f"SELECT source, count(*) FROM {SCHEMA}.{TABLE}"
@@ -234,25 +268,6 @@ def activate(
             raise ValueError(
                 f"loaded rows {loaded} differ from the manifest's {manifest['chunks']}"
             )
-        for procedure in manifest.get("procedures", []):
-            connection.execute(
-                f"INSERT INTO {SCHEMA}.procedure_versions (procedure_id, version,"
-                " access_label, reviewed_by, reviewed_on, sha256) VALUES"
-                " (%(procedure_id)s, %(version)s, %(access_label)s, %(reviewed_by)s,"
-                " %(reviewed_on)s, %(sha256)s)"
-                " ON CONFLICT (procedure_id, version) DO NOTHING",
-                procedure,
-            )
-            recorded = connection.execute(
-                f"SELECT sha256 FROM {SCHEMA}.procedure_versions"
-                " WHERE procedure_id = %s AND version = %s",
-                (procedure["procedure_id"], procedure["version"]),
-            ).fetchone()
-            if recorded != (procedure["sha256"],):
-                raise ValueError(
-                    f"procedure {procedure['procedure_id']} version"
-                    f" {procedure['version']} was loaded before with other content"
-                )
         connection.execute(
             f"UPDATE {SCHEMA}.corpus_snapshots SET active = false"
             " WHERE active AND snapshot_id <> %s",

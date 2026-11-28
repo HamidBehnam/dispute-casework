@@ -74,6 +74,13 @@ def upgrade(
         sa.Column("reviewed_by", sa.Text, nullable=False),
         sa.Column("reviewed_on", sa.Date, nullable=False),
         sa.Column("sha256", sa.Text, nullable=False),
+        # The target of the procedure chunks' key, which carries the label.
+        sa.UniqueConstraint(
+            "procedure_id",
+            "version",
+            "access_label",
+            name="procedure_versions_label_key",
+        ),
         schema="corpus",
     )
     for table in ("access_labels", "corpus_snapshots", "procedure_versions"):
@@ -95,6 +102,25 @@ def upgrade(
     )
     op.add_column("chunks", sa.Column("procedure_id", sa.Text), schema="corpus")
     op.add_column("chunks", sa.Column("procedure_version", sa.Text), schema="corpus")
+    # A procedure chunk names its reviewed version and carries that version's
+    # label; other chunks name no procedure. The key alone would pass a
+    # procedure chunk whose procedure columns are NULL (MATCH SIMPLE).
+    op.create_foreign_key(
+        "chunks_procedure_version_fkey",
+        "chunks",
+        "procedure_versions",
+        ["procedure_id", "procedure_version", "access_label"],
+        ["procedure_id", "version", "access_label"],
+        source_schema="corpus",
+        referent_schema="corpus",
+    )
+    op.create_check_constraint(
+        "chunks_procedure_columns_check",
+        "chunks",
+        "(source = 'procedure') = (procedure_id IS NOT NULL)"
+        " AND (procedure_id IS NULL) = (procedure_version IS NULL)",
+        schema="corpus",
+    )
     op.create_foreign_key(
         "chunks_access_label_fkey",
         "chunks",

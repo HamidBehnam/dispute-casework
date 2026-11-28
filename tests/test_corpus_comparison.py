@@ -39,7 +39,7 @@ from dispute_casework.corpus import (
     load,
     verified_manifest,
 )
-from dispute_casework.database import DatabaseSettings, connect
+from dispute_casework.database import LOADER, DatabaseSettings, connect
 from dispute_casework.foundry import FoundrySettings, reranker
 from dispute_casework.retrieval import (
     CANDIDATES,
@@ -457,7 +457,8 @@ def instrument_arms(
         rows = [(paragraph_id, "public") for paragraph_id in held]
         with loader_grant():
             insert_snapshot(database, settings, snapshot_id, rows)
-            activate(database, snapshot_id, {"chunks": {"procedure": len(rows)}})
+            with connect(database, options=f"-c role={LOADER}") as loader:
+                activate(loader, snapshot_id, {"chunks": {"procedure": len(rows)}})
         measured[snapshot_id] = measure_arm(
             store,
             EMBEDDING.embed_documents([query.text for query in INSTRUMENT_QUERIES]),

@@ -18,6 +18,7 @@ from langchain_postgres import PGVectorStore
 from dispute_casework import corpus
 from dispute_casework.corpus import (
     DEFAULT_SNAPSHOT_DIR,
+    LOAD_LOCK,
     SNAPSHOT,
     SNAPSHOT_DIR,
     chunk_contents,
@@ -27,7 +28,7 @@ from dispute_casework.corpus import (
     verified_manifest,
 )
 from dispute_casework.corpus_build import EMBEDDING_DEPLOYMENT_VERSION, chunks_jsonl
-from dispute_casework.database import TIERS, DatabaseSettings, connect
+from dispute_casework.database import LOADER, TIERS, DatabaseSettings, connect
 from dispute_casework.ecfr import Paragraph, parse_part
 from dispute_casework.foundry import EMBEDDING_DEPLOYMENT, FoundrySettings
 
@@ -224,7 +225,13 @@ def test_load_closes_the_loader_engine_when_the_insert_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     loader = Mock(close=AsyncMock())
-    monkeypatch.setattr(corpus, "connect", MagicMock())
+    connection = MagicMock()
+    connection.execute.return_value.fetchone.return_value = (True,)
+    monkeypatch.setattr(
+        corpus,
+        "connect",
+        MagicMock(return_value=MagicMock(__enter__=Mock(return_value=connection))),
+    )
     monkeypatch.setattr(corpus, "engine", Mock(return_value=loader))
     monkeypatch.setattr(
         corpus,
@@ -581,3 +588,30 @@ def test_a_snapshot_loads_its_own_procedure_files_from_any_tree(
         procedure.write("\n")
     with pytest.raises(ValueError, match="fraud-escalation.toml does not match"):
         load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.usefixtures("reloaded")
+def test_a_load_is_refused_while_another_holds_the_load_lock(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    superuser: DatabaseSettings,
+    settings: FoundrySettings,
+    tmp_path: Path,
+) -> None:
+    before = {tier: tier_rows(database, tier) for tier in TIERS}
+    directory = edited_copy(tmp_path, lambda m: m.update(label="second load"))
+    snapshot_id = sha256(directory / "manifest.json")
+    with loader_grant(), connect(database, options=f"-c role={LOADER}") as holder:
+        holder.execute("SELECT pg_advisory_lock(%s)", (LOAD_LOCK,))
+        with pytest.raises(RuntimeError, match="another corpus load is running"):
+            load(database, directory, settings)
+    assert {tier: tier_rows(database, tier) for tier in TIERS} == before
+    with connect(superuser) as connection:
+        recorded = connection.execute(
+            "SELECT count(*) FROM corpus.corpus_snapshots WHERE snapshot_id = %s",
+            (snapshot_id,),
+        ).fetchone()
+    assert recorded == (0,)
+    with loader_grant():
+        load(database, directory, settings)
+    assert {tier_rows(database, tier)[0][1] for tier in TIERS} == {snapshot_id}
