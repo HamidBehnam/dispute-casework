@@ -255,16 +255,21 @@ def results(measured: dict[str, list[ArmOutcome]]) -> dict[str, Any]:
         },
         "gates": gates,
         "reported": {
-            "R1_hierarchical": r1
+            "R1_hierarchical": without_verdict(r1)
             | {
                 "superiority": r1["higher"] > r1["lower"]
                 and r1["sign_test_p"] is not None
                 and r1["sign_test_p"] < 0.05
             },
             "R2_against_step_2": {
-                f"{arm}_{path}_at_{k}": compared(arm, "S2", path, k, gated)
-                for arm in ("N1", "N2")
-                for path, k in ((FUSED, 20), (RERANKED, 5))
+                "label": "rule and added rows together",
+                **{
+                    f"{arm}_{path}_at_{k}": without_verdict(
+                        compared(arm, "S2", path, k, gated)
+                    )
+                    for arm in ("N1", "N2")
+                    for path, k in ((FUSED, 20), (RERANKED, 5))
+                },
             },
             "R3_gate_d_on_N2": {
                 "recall_at_5_after_rerank": fmean(
@@ -302,6 +307,11 @@ def results(measured: dict[str, list[ArmOutcome]]) -> dict[str, Any]:
             for number, outcome in enumerate(arms["N1"])
         ],
     }
+
+
+def without_verdict(comparison: dict[str, Any]) -> dict[str, Any]:
+    """A reported comparison: the paired counts and test, with no margin verdict."""
+    return {key: value for key, value in comparison.items() if key != "verdict"}
 
 
 def tie_report(outcomes: list[ArmOutcome]) -> dict[str, Any]:

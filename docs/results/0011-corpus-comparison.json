@@ -1210,8 +1210,7 @@
       "mean_difference": 0.25,
       "sign_test_p": 0.25,
       "superiority": false,
-      "ties": 9,
-      "verdict": "met"
+      "ties": 9
     },
     "R2_against_step_2": {
       "N1_hybrid_at_20": {
@@ -1220,8 +1219,7 @@
         "lower_bound": 0.0,
         "mean_difference": 0.0,
         "sign_test_p": null,
-        "ties": 42,
-        "verdict": "met"
+        "ties": 42
       },
       "N1_hybrid_rerank_at_5": {
         "higher": 0,
@@ -1229,8 +1227,7 @@
         "lower_bound": -0.07142857142857142,
         "mean_difference": -0.023809523809523808,
         "sign_test_p": 1.0,
-        "ties": 41,
-        "verdict": "not met"
+        "ties": 41
       },
       "N2_hybrid_at_20": {
         "higher": 0,
@@ -1238,8 +1235,7 @@
         "lower_bound": 0.0,
         "mean_difference": 0.0,
         "sign_test_p": null,
-        "ties": 42,
-        "verdict": "met"
+        "ties": 42
       },
       "N2_hybrid_rerank_at_5": {
         "higher": 2,
@@ -1247,9 +1243,9 @@
         "lower_bound": 0.0,
         "mean_difference": 0.047619047619047616,
         "sign_test_p": 0.5,
-        "ties": 40,
-        "verdict": "met"
-      }
+        "ties": 40
+      },
+      "label": "rule and added rows together"
     },
     "R3_gate_d_on_N2": {
       "fused_recall_at_5": 0.9761904761904762,
