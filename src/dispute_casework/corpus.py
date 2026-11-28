@@ -128,7 +128,10 @@ def read_corpus(
     """The verified snapshot files, refused unless they match the query path."""
     manifest = verified_manifest(directory)
     require_listed(manifest, XML, HTML, CHUNKS, EMBEDDINGS)
-    procedures = {row["procedure_id"]: row for row in manifest.get("procedures", [])}
+    listed = manifest.get("procedures", [])
+    procedures = {row["procedure_id"]: row for row in listed}
+    if len(procedures) != len(listed):
+        raise ValueError(f"{MANIFEST} lists a procedure more than once")
     for procedure in procedures.values():
         if sha256(directory / PROCEDURES / procedure["file"]) != procedure["sha256"]:
             raise ValueError(f"{procedure['file']} does not match {MANIFEST}")
