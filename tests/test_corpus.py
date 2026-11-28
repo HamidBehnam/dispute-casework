@@ -894,14 +894,15 @@ def test_load_refuses_a_procedure_paragraph_under_another_source(
     ],
     ids=["unknown source", "label other than its rule"],
 )
+@pytest.mark.parametrize("source", ["regulation", "commentary", "appendix"])
 @pytest.mark.usefixtures("database_unreached")
 def test_load_refuses_a_record_outside_its_sources_label_rule(
-    tmp_path: Path, edit: Callable[[dict[str, Any]], None], refused: str
+    tmp_path: Path, edit: Callable[[dict[str, Any]], None], refused: str, source: str
 ) -> None:
-    def on_first_regulation(chunks: list[dict[str, Any]]) -> None:
-        edit(next(chunk for chunk in chunks if chunk["source"] == "regulation"))
+    def on_first_of_the_source(chunks: list[dict[str, Any]]) -> None:
+        edit(next(chunk for chunk in chunks if chunk["source"] == source))
 
-    directory = edited_default_copy(tmp_path, edit_chunks=on_first_regulation)
+    directory = edited_default_copy(tmp_path, edit_chunks=on_first_of_the_source)
     with pytest.raises(ValueError, match=refused):
         load(UNREACHED, directory, UNUSED)
 
@@ -917,4 +918,30 @@ def test_load_refuses_a_procedure_paragraph_whose_text_is_not_its_files(
 
     directory = edited_default_copy(tmp_path, edit_chunks=swap_text)
     with pytest.raises(ValueError, match="does not match its procedure file"):
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("access_label", "public"),
+        ("version", "2"),
+        ("reviewed_by", "another reviewer"),
+        ("reviewed_on", "2026-11-26"),
+        ("sha256", "0" * 64),
+        ("file", "another.toml"),
+    ],
+)
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_procedure_row_that_differs_from_its_file_in_one_field(
+    tmp_path: Path, field: str, value: str
+) -> None:
+    def edit_restricted_row(manifest: dict[str, Any]) -> None:
+        row = next(
+            r for r in manifest["procedures"] if r["access_label"] == "restricted"
+        )
+        row[field] = value
+
+    directory = edited_default_copy(tmp_path, edit_manifest=edit_restricted_row)
+    with pytest.raises(ValueError, match="does not match manifest.json"):
         load(UNREACHED, directory, UNUSED)
