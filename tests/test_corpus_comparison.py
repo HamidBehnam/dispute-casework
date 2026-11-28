@@ -31,7 +31,7 @@ from test_exit import Outcome, Query, cell, paragraph_ids, rank, scores
 from test_rls import EMBEDDING, insert_snapshot
 
 from dispute_casework import retrieval
-from dispute_casework.corpus import SNAPSHOT_DIR, activate, load
+from dispute_casework.corpus import SNAPSHOT, SNAPSHOT_DIR, activate, load
 from dispute_casework.database import DatabaseSettings, connect
 from dispute_casework.foundry import FoundrySettings, reranker
 from dispute_casework.retrieval import (
@@ -566,8 +566,8 @@ def test_the_tie_report_records_each_kind_of_tie() -> None:
 
 ARM_DIRECTORIES = {
     "S2": SNAPSHOT_DIR,
-    "N1": SNAPSHOT_DIR / "content-format-1",
-    "N2": SNAPSHOT_DIR / "content-format-2",
+    "N1": Path("corpus/ecfr") / f"{SNAPSHOT}-content-format-1",
+    "N2": Path("corpus/ecfr") / f"{SNAPSHOT}-content-format-2",
 }
 COMPARISON = Path(__file__).parents[1] / "docs/results/0011-corpus-comparison.json"
 QUERIES_08 = [
