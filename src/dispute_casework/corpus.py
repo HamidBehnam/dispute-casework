@@ -123,11 +123,16 @@ def read_corpus(
     """The verified snapshot files, refused unless they match the query path."""
     manifest = verified_manifest(directory)
     require_listed(manifest, XML, HTML, CHUNKS, EMBEDDINGS)
-    for procedure in manifest.get("procedures", []):
+    procedures = {row["procedure_id"]: row for row in manifest.get("procedures", [])}
+    for procedure in procedures.values():
         if sha256(directory / PROCEDURES / procedure["file"]) != procedure["sha256"]:
             raise ValueError(f"{procedure['file']} does not match {MANIFEST}")
-        if procedure["reviewed_on"] == "None":
-            raise ValueError(f"{procedure['file']} has not been reviewed")
+        try:
+            date.fromisoformat(procedure["reviewed_on"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(
+                f"{procedure['file']} has no review date in {MANIFEST}"
+            ) from None
     embedding = manifest["embedding"]
     if (embedding["model"], embedding["dimensions"]) != (
         EMBEDDING_DEPLOYMENT,
@@ -146,6 +151,19 @@ def read_corpus(
         raise ValueError(
             f"{CHUNKS} holds {counted}; {MANIFEST} lists {manifest['chunks']}"
         )
+    procedure_chunks = [chunk for chunk in chunks if chunk["source"] == "procedure"]
+    for chunk in procedure_chunks:
+        row = procedures.get(chunk.get("procedure_id", ""))
+        if row is None or (
+            chunk.get("procedure_version"),
+            chunk.get("access_label"),
+        ) != (row["version"], row["access_label"]):
+            raise ValueError(
+                f"{chunk['paragraph_id']} does not match its procedure row"
+                f" in {MANIFEST}"
+            )
+    if {chunk["procedure_id"] for chunk in procedure_chunks} != procedures.keys():
+        raise ValueError(f"{CHUNKS} does not hold every procedure {MANIFEST} lists")
     vectors = np.load(directory / EMBEDDINGS)
     if (
         vectors.shape != (len(chunks), EMBEDDING_DIMENSIONS)
