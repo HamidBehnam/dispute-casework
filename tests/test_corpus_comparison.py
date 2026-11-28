@@ -482,7 +482,6 @@ def test_the_instrument_records_every_outcome(
     x, y = instrument_arms["instrument-x"], instrument_arms["instrument-y"]
     failing = results({"S2": x, "N1": y, "N2": x})
     met = results({"S2": x, "N1": x, "N2": x})
-    print(json.dumps({"constructed failing gate": failing, "met gate": met}, indent=2))
 
     ranks = {
         query["stratum"] + ":" + next(iter(query["ranks"])): query["ranks"]
@@ -522,7 +521,7 @@ def leg(*rows: tuple[str, float]) -> list[dict[str, Any]]:
 def constructed(
     dense: list[dict[str, Any]],
     keyword: list[dict[str, Any]],
-    rerank_scores: list[float] = [0.9, 0.8, 0.7, 0.6, 0.5],  # noqa: B006
+    rerank_scores: tuple[float, ...] = (0.9, 0.8, 0.7, 0.6, 0.5),
 ) -> ArmOutcome:
     recorded = [row["paragraph_id"] for row in fused_rows(dense, keyword)]
     return ArmOutcome(
@@ -531,7 +530,7 @@ def constructed(
         keyword_leg_rows={},
         dense_leg=[],
         legs=(dense, keyword),
-        rerank_scores=rerank_scores,
+        rerank_scores=list(rerank_scores),
     )
 
 
@@ -557,11 +556,10 @@ def test_the_tie_report_records_each_kind_of_tie() -> None:
         ),
         # 5: no tie, and rerank scores tied within the five.
         constructed(
-            leg(("E", 0.01), ("Q", 0.02)), leg(("E", 0.9)), [0.9, 0.9, 0.5, 0.4, 0.3]
+            leg(("E", 0.01), ("Q", 0.02)), leg(("E", 0.9)), (0.9, 0.9, 0.5, 0.4, 0.3)
         ),
     ]
     report = tie_report(outcomes)
-    print(json.dumps({"ties": report}, indent=2))
 
     assert report["hybrid_at_20"]["tie_sensitive"] == [
         {"number": 1, "recorded": 0.0, "expected_first": 1.0, "expected_last": 0.0},
