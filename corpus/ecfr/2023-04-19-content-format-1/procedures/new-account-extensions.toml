@@ -1,0 +1,11 @@
+procedure_id = "new-account-extensions"
+version = "1"
+title = "Extended time limits for new accounts"
+access_label = "restricted"
+reviewed_by = "compliance reviewer"
+reviewed_on = 2026-11-27
+cites = ["1005.11(c)(3)(i)", "1005.11(c)(3)(ii)(C)"]
+paragraphs = [
+  "Before applying an extended time limit for a new account, confirm in the account records the date of the first deposit. The 20-business-day and 90-day limits apply only to transfers within 30 days after that deposit (§ 1005.11(c)(3)(i) and (ii)(C)).",
+  "Record the first-deposit date and the limit applied in the case file. A case manager approves the use of an extended limit before the customer is told of it.",
+]

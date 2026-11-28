@@ -27,6 +27,7 @@ from dispute_casework.corpus import (
     HTML,
     MANIFEST,
     PART,
+    PROCEDURES,
     SNAPSHOT,
     SNAPSHOT_DIR,
     XML,
@@ -113,6 +114,13 @@ def corpus_chunks(
                 "procedure_id": procedure.record.procedure_id,
                 "procedure_version": procedure.record.version,
             }
+    repeated = [
+        paragraph_id
+        for paragraph_id, count in Counter(p.paragraph_id for p in paragraphs).items()
+        if count > 1
+    ]
+    if repeated:
+        raise ValueError(f"paragraph IDs assigned more than once: {repeated}")
     chunks = [
         {
             "paragraph_id": paragraph.paragraph_id,
@@ -151,16 +159,21 @@ def embed_corpus(
     procedures_dir: Path,
     content_format: str,
 ) -> None:
-    """Writes the snapshot in one content format into its own snapshot directory."""
+    """Writes the snapshot in one content format into its own snapshot directory,
+    with copies of the part and of the procedure files its chunks are built from."""
     if target.resolve() == source.resolve():
         raise ValueError(
             f"{target} is the source snapshot; embed writes a new snapshot directory"
         )
     chunks, manifest = corpus_chunks(source, procedures_dir, content_format)
     vectors = embed(settings, [chunk["content"] for chunk in chunks])
-    target.mkdir(parents=True, exist_ok=True)
+    (target / PROCEDURES).mkdir(parents=True, exist_ok=True)
     for name in (XML, HTML):
         shutil.copyfile(source / name, target / name)
+    for procedure in manifest["procedures"]:
+        shutil.copyfile(
+            procedures_dir / procedure["file"], target / PROCEDURES / procedure["file"]
+        )
     (target / CHUNKS).write_text(chunks_jsonl(chunks), encoding="utf-8")
     np.save(target / EMBEDDINGS, np.asarray(vectors, dtype=np.float32))
     write_manifest(

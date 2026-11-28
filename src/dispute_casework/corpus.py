@@ -1,8 +1,9 @@
 """The corpus files of one eCFR snapshot and their load into the chunk store.
 
 A snapshot directory holds the part as XML and as rendered HTML, chunks.jsonl,
-embeddings.npy (float32, row-aligned with chunks.jsonl) and manifest.json,
-which records the sha256 of the other four.
+embeddings.npy (float32, row-aligned with chunks.jsonl), the procedure files
+its chunks were built from in procedures/, and manifest.json, which records the
+sha256 of each of them.
 
 A load inserts the snapshot's rows beside the live ones and then makes it the
 active snapshot in one transaction; the tiers see only the active snapshot's
@@ -29,7 +30,6 @@ from dispute_casework.foundry import (
     EMBEDDING_DIMENSIONS,
     FoundrySettings,
 )
-from dispute_casework.procedures import PROCEDURES_DIR
 from dispute_casework.retrieval import METADATA_COLUMNS, SCHEMA, TABLE, open_store
 
 SNAPSHOT = "2023-04-19"
@@ -42,6 +42,7 @@ XML = f"part-{PART}.xml"
 HTML = f"part-{PART}.html"
 CHUNKS = "chunks.jsonl"
 EMBEDDINGS = "embeddings.npy"
+PROCEDURES = "procedures"
 LAST_DESIGNATOR = re.compile(r"(.*\S)\([^()]+\)")
 
 
@@ -117,13 +118,13 @@ def require_listed(manifest: dict[str, Any], *names: str) -> None:
 
 
 def read_corpus(
-    directory: Path, procedures: Path = PROCEDURES_DIR
+    directory: Path,
 ) -> tuple[dict[str, Any], list[dict[str, str]], npt.NDArray[np.float32]]:
     """The verified snapshot files, refused unless they match the query path."""
     manifest = verified_manifest(directory)
     require_listed(manifest, XML, HTML, CHUNKS, EMBEDDINGS)
     for procedure in manifest.get("procedures", []):
-        if sha256(procedures / procedure["file"]) != procedure["sha256"]:
+        if sha256(directory / PROCEDURES / procedure["file"]) != procedure["sha256"]:
             raise ValueError(f"{procedure['file']} does not match {MANIFEST}")
         if procedure["reviewed_on"] == "None":
             raise ValueError(f"{procedure['file']} has not been reviewed")

@@ -1,0 +1,14 @@
+procedure_id = "unauthorized-transfer-liability"
+version = "1"
+title = "The customer's liability for unauthorized transfers"
+access_label = "public"
+reviewed_by = "compliance reviewer"
+reviewed_on = 2026-11-27
+cites = ["1005.6(b)", "1005.6(b)(1)", "1005.6(b)(2)", "1005.6(b)(3)", "1005.6(b)(4)", "1005.6(b)(4)-1", "1005.6(b)(6)"]
+paragraphs = [
+  "Determine the customer's liability for an unauthorized transfer, or a series of related ones, from when the customer learned of the loss or theft of the card or code and when the customer told the Bank (§ 1005.6(b)).",
+  "If the customer told the Bank within two business days after learning of the loss or theft, liability is at most the lesser of $50 or the transfers made before the notice (§ 1005.6(b)(1)). If the customer told the Bank later, liability is at most $500 as set out in § 1005.6(b)(2).",
+  "A transfer that appears on a periodic statement must be reported within 60 days of the statement's transmittal for the customer to avoid liability for later transfers (§ 1005.6(b)(3)).",
+  "Extend these time limits to a reasonable period when the delay was due to extenuating circumstances, such as extended travel or a hospital stay (§ 1005.6(b)(4); comment 1005.6(b)(4)-1).",
+  "Where the account agreement or state law sets a lower limit, apply the lower limit (§ 1005.6(b)(6)). The liability figures for a case are computed by the deadline and liability tool.",
+]

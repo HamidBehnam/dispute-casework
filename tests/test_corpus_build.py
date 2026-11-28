@@ -28,7 +28,7 @@ from dispute_casework.corpus_build import (
     fetch,
 )
 from dispute_casework.database import DatabaseSettings
-from dispute_casework.ecfr import PARSER_VERSION, parse_part
+from dispute_casework.ecfr import PARSER_VERSION, Paragraph, parse_part
 from dispute_casework.foundry import FoundrySettings
 from dispute_casework.procedures import PROCEDURES_DIR, read_procedures
 
@@ -162,6 +162,22 @@ def test_embed_refuses_a_procedure_that_has_not_been_reviewed(
     embed.assert_not_called()
 
 
+def test_embed_refuses_a_repeated_paragraph_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Valid procedure files cannot repeat an ID, so the records are stubbed."""
+    paragraph = Paragraph("1005.11(c)(1)", "1005", "1005.11", "procedure", ("t",), "x")
+    repeated = Mock(paragraphs=Mock(return_value=[paragraph]))
+    monkeypatch.setattr(corpus_build, "read_procedures", Mock(return_value=[repeated]))
+    monkeypatch.setattr(
+        corpus_build,
+        "embed",
+        Mock(side_effect=AssertionError("embedded a corpus with a repeated ID")),
+    )
+    with pytest.raises(ValueError, match=r"more than once: \['1005.11\(c\)\(1\)'\]"):
+        embed_corpus(SNAPSHOT_DIR, tmp_path / "format-2", SETTINGS, PROCEDURES_DIR, "2")
+
+
 def zero_vectors(settings: FoundrySettings, texts: list[str]) -> list[list[float]]:
     return [[0.0] * 1536 for _ in texts]
 
@@ -182,6 +198,9 @@ def test_embed_writes_the_content_format_it_is_given(
         paragraphs += procedure.paragraphs(PART)
     manifest, chunks, _ = read_corpus(target)
     assert manifest["content_format_version"] == content_format
+    assert {path.name for path in (target / "procedures").iterdir()} == {
+        path.name for path in PROCEDURES_DIR.glob("*.toml")
+    }
     assert [chunk["content"] for chunk in chunks] == chunk_contents(
         paragraphs, content_format
     )
@@ -244,7 +263,7 @@ def test_every_committed_arm_is_its_recorded_content_format(arm: str) -> None:
     manifest = verified_manifest(directory)
     assert manifest["parser_version"] == PARSER_VERSION
     chunks, rendered = corpus_chunks(
-        directory, PROCEDURES_DIR, manifest["content_format_version"]
+        directory, directory / "procedures", manifest["content_format_version"]
     )
     assert (directory / "chunks.jsonl").read_text(encoding="utf-8") == chunks_jsonl(
         chunks
