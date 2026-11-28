@@ -1,4 +1,3 @@
-import hashlib
 import json
 import re
 import shutil
@@ -31,6 +30,7 @@ from dispute_casework.corpus_build import EMBEDDING_DEPLOYMENT_VERSION, chunks_j
 from dispute_casework.database import LOADER, TIERS, DatabaseSettings, connect
 from dispute_casework.ecfr import Paragraph, parse_part
 from dispute_casework.foundry import EMBEDDING_DEPLOYMENT, FoundrySettings
+from dispute_casework.procedures import read_procedures
 
 REPOSITORY = Path(__file__).parents[1]
 UNREACHED = DatabaseSettings(url="postgresql://unreached:unreached@127.0.0.1:1/x")
@@ -442,32 +442,6 @@ def test_the_embedding_version_is_the_deployed_and_the_recorded_one() -> None:
     assert served and set(served) == {f"{EMBEDDING_DEPLOYMENT}-{deployed}"}
 
 
-@pytest.mark.parametrize(
-    ("entry", "refused"),
-    [
-        ({"reviewed_on": "None"}, "has no review date"),
-        ({"sha256": "0" * 64}, "does not match"),
-    ],
-    ids=["unreviewed", "changed since embedding"],
-)
-@pytest.mark.usefixtures("database_unreached")
-def test_load_refuses_a_procedure_the_manifest_lists_unreviewed_or_changed(
-    tmp_path: Path, entry: dict[str, str], refused: str
-) -> None:
-    procedure = b"procedure"
-    row = {
-        "procedure_id": "a",
-        "file": "a.toml",
-        "sha256": hashlib.sha256(procedure).hexdigest(),
-        "reviewed_on": "2026-11-30",
-    }
-    directory = edited_copy(tmp_path, lambda m: m.update({"procedures": [row | entry]}))
-    (directory / "procedures").mkdir()
-    (directory / "procedures/a.toml").write_bytes(procedure)
-    with pytest.raises(ValueError, match=refused):
-        load(UNREACHED, directory, UNUSED)
-
-
 def edited_default_copy(
     tmp_path: Path,
     edit_manifest: Callable[[dict[str, Any]], None] = lambda manifest: None,
@@ -508,15 +482,30 @@ def first_row(
         lambda row: row.update(reviewed_on="2026-13-45"),
         lambda row: row.update(reviewed_on="None"),
         lambda row: row.pop("reviewed_on"),
+        lambda row: row.update(reviewed_on="20261127"),
+        lambda row: row.update(reviewed_on="2026-W48-5"),
+        lambda row: row.update(reviewed_on="epoch"),
+        lambda row: row.update(reviewed_on="infinity"),
     ],
-    ids=["empty", "null", "text", "no such day", "None", "absent"],
+    ids=[
+        "empty",
+        "null",
+        "text",
+        "no such day",
+        "None",
+        "absent",
+        "basic ISO",
+        "week date",
+        "epoch",
+        "infinity",
+    ],
 )
 @pytest.mark.usefixtures("database_unreached")
 def test_load_refuses_a_procedure_row_without_a_review_date(
     tmp_path: Path, edit: Callable[[dict[str, Any]], None]
 ) -> None:
     directory = edited_default_copy(tmp_path, edit_manifest=first_row(edit))
-    with pytest.raises(ValueError, match="has no review date"):
+    with pytest.raises(ValueError, match="does not match manifest.json"):
         load(UNREACHED, directory, UNUSED)
 
 
@@ -546,7 +535,7 @@ def test_load_refuses_a_procedure_chunk_that_differs_from_its_row(
     tmp_path: Path, edit: Callable[[dict[str, Any]], None]
 ) -> None:
     directory = edited_default_copy(tmp_path, edit_chunks=on_restricted_chunk(edit))
-    with pytest.raises(ValueError, match="does not match its procedure row"):
+    with pytest.raises(ValueError, match="does not match its procedure file"):
         load(UNREACHED, directory, UNUSED)
 
 
@@ -563,7 +552,7 @@ def test_load_refuses_procedure_chunks_the_manifest_does_not_list(
     tmp_path: Path, edit: Callable[[dict[str, Any]], None]
 ) -> None:
     directory = edited_default_copy(tmp_path, edit_manifest=edit)
-    with pytest.raises(ValueError, match="does not match its procedure row"):
+    with pytest.raises(ValueError, match="manifest.json does not list"):
         load(UNREACHED, directory, UNUSED)
 
 
@@ -581,7 +570,7 @@ def test_load_refuses_a_listed_procedure_without_chunks(tmp_path: Path) -> None:
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     manifest["files"]["embeddings.npy"] = sha256(directory / "embeddings.npy")
     (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    with pytest.raises(ValueError, match="does not hold every procedure"):
+    with pytest.raises(ValueError, match="does not hold exactly the paragraphs"):
         load(UNREACHED, directory, UNUSED)
 
 
@@ -805,3 +794,130 @@ def test_a_load_whose_lock_session_ends_is_not_activated(
         with pytest.raises(psycopg.OperationalError):
             load(database, directory, settings)
     assert {tier: tier_rows(database, tier) for tier in TIERS} == before
+
+
+def edit_procedure_file(
+    tmp_path: Path, name: str, edit: Callable[[str], str], record_row: bool
+) -> Callable[[dict[str, Any]], None]:
+    """Edits a procedure file of the default copy; with record_row, its manifest
+    row is made the edited file's own again."""
+
+    def apply(manifest: dict[str, Any]) -> None:
+        path = tmp_path / "default" / "procedures" / name
+        path.write_text(edit(path.read_text(encoding="utf-8")), encoding="utf-8")
+        if record_row:
+            (procedure,) = [
+                p
+                for p in read_procedures(path.parent, set(PARAGRAPH_IDS))
+                if p.path.name == name
+            ]
+            index = next(
+                i for i, row in enumerate(manifest["procedures"]) if row["file"] == name
+            )
+            manifest["procedures"][index] = procedure.version_row()
+
+    return apply
+
+
+PARAGRAPH_IDS = [
+    chunk["paragraph_id"]
+    for chunk in read_corpus(DEFAULT_SNAPSHOT_DIR)[1]
+    if chunk["source"] != "procedure"
+]
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_procedure_file_without_a_review(tmp_path: Path) -> None:
+    unreviewed = edit_procedure_file(
+        tmp_path,
+        "fraud-escalation.toml",
+        lambda text: "".join(
+            line
+            for line in text.splitlines(keepends=True)
+            if not line.startswith("reviewed_on")
+        ),
+        record_row=True,
+    )
+    directory = edited_default_copy(tmp_path, edit_manifest=unreviewed)
+    with pytest.raises(ValueError, match="not yet reviewed"):
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_procedure_file_changed_since_its_manifest(
+    tmp_path: Path,
+) -> None:
+    changed = edit_procedure_file(
+        tmp_path, "fraud-escalation.toml", lambda text: text + "\n", record_row=False
+    )
+    directory = edited_default_copy(tmp_path, edit_manifest=changed)
+    with pytest.raises(ValueError, match="fraud-escalation.toml does not match"):
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_rows_and_chunks_relabelled_against_the_reviewed_file(
+    tmp_path: Path,
+) -> None:
+    def relabel_rows(manifest: dict[str, Any]) -> None:
+        for row in manifest["procedures"]:
+            row["access_label"] = "public"
+
+    def relabel_chunks(chunks: list[dict[str, Any]]) -> None:
+        for chunk in chunks:
+            if chunk.get("access_label") == "restricted":
+                chunk["access_label"] = "public"
+
+    directory = edited_default_copy(
+        tmp_path, edit_manifest=relabel_rows, edit_chunks=relabel_chunks
+    )
+    with pytest.raises(ValueError, match="does not match manifest.json"):
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_procedure_paragraph_under_another_source(
+    tmp_path: Path,
+) -> None:
+    def resource(chunk: dict[str, Any]) -> None:
+        for key in ("access_label", "procedure_id", "procedure_version"):
+            chunk.pop(key)
+        chunk["source"] = "regulation"
+
+    directory = edited_default_copy(tmp_path, edit_chunks=on_restricted_chunk(resource))
+    with pytest.raises(ValueError, match="does not hold exactly the paragraphs"):
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.parametrize(
+    ("edit", "refused"),
+    [
+        (lambda chunk: chunk.update(source="notes"), "no access-label rule for notes"),
+        (lambda chunk: chunk.update(access_label="restricted"), "rule is public"),
+    ],
+    ids=["unknown source", "label other than its rule"],
+)
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_record_outside_its_sources_label_rule(
+    tmp_path: Path, edit: Callable[[dict[str, Any]], None], refused: str
+) -> None:
+    def on_first_regulation(chunks: list[dict[str, Any]]) -> None:
+        edit(next(chunk for chunk in chunks if chunk["source"] == "regulation"))
+
+    directory = edited_default_copy(tmp_path, edit_chunks=on_first_regulation)
+    with pytest.raises(ValueError, match=refused):
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_procedure_paragraph_whose_text_is_not_its_files(
+    tmp_path: Path,
+) -> None:
+    def swap_text(chunks: list[dict[str, Any]]) -> None:
+        public = next(c for c in chunks if c.get("access_label") == "public")
+        restricted = next(c for c in chunks if c.get("access_label") == "restricted")
+        public["content"] = restricted["content"]
+
+    directory = edited_default_copy(tmp_path, edit_chunks=swap_text)
+    with pytest.raises(ValueError, match="does not match its procedure file"):
+        load(UNREACHED, directory, UNUSED)

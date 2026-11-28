@@ -31,6 +31,9 @@ LEGAL_STATUS = {
     "commentary": "official_interpretation",
     "procedure": "no_legal_force",
 }
+# Who may read a record, by source. Part 1005's text is public; a procedure's
+# label is reviewed with its file, so procedures have no entry here.
+ACCESS_LABEL = {"regulation": "public", "commentary": "public", "appendix": "public"}
 # Use of the model clauses protects an institution from liability (Supplement I,
 # Appendix A comment 2); Appendix C is codified text like the sections.
 APPENDIX_LEGAL_STATUS = {
