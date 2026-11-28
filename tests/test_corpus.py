@@ -723,3 +723,80 @@ def test_a_procedure_version_loaded_before_with_other_content_is_refused(
     ):
         load(database, directory, settings)
     assert {tier: tier_rows(database, tier) for tier in TIERS} == before
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_manifest_that_lists_a_procedure_twice(tmp_path: Path) -> None:
+    def list_fraud_escalation_twice(manifest: dict[str, Any]) -> None:
+        row = next(
+            r for r in manifest["procedures"] if r["file"] == "fraud-escalation.toml"
+        )
+        manifest["procedures"].insert(
+            0, row | {"version": "0", "access_label": "public"}
+        )
+
+    directory = edited_default_copy(tmp_path, edit_manifest=list_fraud_escalation_twice)
+    with pytest.raises(ValueError, match="lists a procedure more than once"):
+        load(UNREACHED, directory, UNUSED)
+
+
+def test_a_load_holds_the_load_lock_while_it_inserts(
+    reloaded: None,
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    settings: FoundrySettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    taken = []
+    insert = PGVectorStore.add_embeddings
+
+    def try_the_lock_then_insert(
+        self: PGVectorStore, *args: Any, **kw: Any
+    ) -> list[str]:
+        with connect(database, options=f"-c role={LOADER}") as second:
+            (locked,) = second.execute(
+                "SELECT pg_try_advisory_lock(%s)", (LOAD_LOCK,)
+            ).fetchone() or (None,)
+        taken.append(locked)
+        return insert(self, *args, **kw)
+
+    directory = edited_copy(tmp_path, lambda m: m.update(label="held"))
+    with monkeypatch.context() as patched, loader_grant():
+        patched.setattr(PGVectorStore, "add_embeddings", try_the_lock_then_insert)
+        load(database, directory, settings)
+    assert taken == [False]
+
+
+def test_a_load_whose_lock_session_ends_is_not_activated(
+    reloaded: None,
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    superuser: DatabaseSettings,
+    settings: FoundrySettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = {tier: tier_rows(database, tier) for tier in TIERS}
+    insert = PGVectorStore.add_embeddings
+
+    def insert_then_end_the_lock_session(
+        self: PGVectorStore, *args: Any, **kw: Any
+    ) -> list[str]:
+        ids = insert(self, *args, **kw)
+        with connect(superuser) as connection:
+            connection.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_locks"
+                " WHERE locktype = 'advisory' AND objid = %s",
+                (LOAD_LOCK,),
+            )
+        return ids
+
+    directory = edited_copy(tmp_path, lambda m: m.update(label="lock lost"))
+    with monkeypatch.context() as patched, loader_grant():
+        patched.setattr(
+            PGVectorStore, "add_embeddings", insert_then_end_the_lock_session
+        )
+        with pytest.raises(psycopg.OperationalError):
+            load(database, directory, settings)
+    assert {tier: tier_rows(database, tier) for tier in TIERS} == before

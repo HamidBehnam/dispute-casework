@@ -66,11 +66,11 @@ def insert_snapshot(
     snapshot_id: str,
     labelled: list[tuple[str, str]],
 ) -> None:
+    """Rows of one fixture procedure per label, each with its version row."""
     texts = [
         f"{paragraph_id}: a {label} paragraph about a {KEYWORD}"
         for paragraph_id, label in labelled
     ]
-    """Rows of one fixture procedure per label, each with its version row."""
     with connect(database, options=f"-c role={LOADER}") as loader:
         loader.execute(
             "INSERT INTO corpus.corpus_snapshots (snapshot_id, ecfr_date)"
