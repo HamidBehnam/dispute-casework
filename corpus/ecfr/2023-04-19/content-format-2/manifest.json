@@ -1,0 +1,192 @@
+{
+  "snapshot": "2023-04-19",
+  "label": "unofficial eCFR snapshot",
+  "sources": {
+    "part-1005.xml": "https://www.ecfr.gov/api/versioner/v1/full/2023-04-19/title-12.xml?part=1005",
+    "part-1005.html": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/2023-04-19/title-12?chapter=X&part=1005"
+  },
+  "latest_amendment_date": "2023-04-19",
+  "pin": {
+    "reason": "2023-04-19 is the date of the last Part 1005 amendment in force. Later eCFR versions carry the amendments of 89 FR 106768, which Public Law 119-10 (May 9, 2025) disapproved before they took effect.",
+    "checked": "2026-10-06"
+  },
+  "files": {
+    "part-1005.xml": "04c370d90631ae9037583b615690635015e3ef9d70da9c39858b541f8a9d7f74",
+    "part-1005.html": "4aacbd2d4bb509fb467cbd8745a04ab5b3a2198d4fa8a53c118185b84a577d8b",
+    "chunks.jsonl": "f0c52efef73ebb82730f51ba883d9008047585065996bb9990fbfb6ba53cbc59",
+    "embeddings.npy": "06c4d69282ec2dc53f319a221a04f1ea6a2b0ded9ac05965d9d9be9a754f5287"
+  },
+  "chunks": {
+    "regulation": 741,
+    "appendix": 84,
+    "commentary": 1001,
+    "procedure": 36
+  },
+  "parser_version": "2",
+  "content_format_version": "2",
+  "embedding": {
+    "model": "text-embedding-3-large",
+    "deployment_version": "1",
+    "dimensions": 1536,
+    "dtype": "float32"
+  },
+  "procedures": [
+    {
+      "procedure_id": "error-notice-intake",
+      "version": "1",
+      "access_label": "public",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "b6cbabff965cf5a69279144df04e3443319c4ab736ec2c91c378882bf38833ba",
+      "file": "error-notice-intake.toml"
+    },
+    {
+      "procedure_id": "error-resolution-notice",
+      "version": "1",
+      "access_label": "public",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "984b731c27738d7cbf100321f1f4eeba1bdce25d9a5bd5698ee6a6ec9ae4d8b5",
+      "file": "error-resolution-notice.toml"
+    },
+    {
+      "procedure_id": "fraud-escalation",
+      "version": "1",
+      "access_label": "restricted",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "ddbe9c911e87f08711a03660431762f246616bfa9133212c2339818f4219d1ad",
+      "file": "fraud-escalation.toml"
+    },
+    {
+      "procedure_id": "investigation-quality-review",
+      "version": "1",
+      "access_label": "restricted",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "2e18dab96a8e7768a126cdeb01d1f66efc6d85ac2c8c74c5c07cb7ba22dcecdf",
+      "file": "investigation-quality-review.toml"
+    },
+    {
+      "procedure_id": "investigation-timeline",
+      "version": "1",
+      "access_label": "public",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "b9dcac0a69b210bf0e5cd99a2c137aea2a73aa0bdcf76d4faaa04bff3085bd85",
+      "file": "investigation-timeline.toml"
+    },
+    {
+      "procedure_id": "new-account-extensions",
+      "version": "1",
+      "access_label": "restricted",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "7cee4ec878041850c2bb286731849f30c0b8af8c77764f055a119f99c1482cc9",
+      "file": "new-account-extensions.toml"
+    },
+    {
+      "procedure_id": "no-error-finding",
+      "version": "1",
+      "access_label": "public",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "736bd2e73b4894c691e45e4d7dcef7b8f005e615e3d4f167935a71e66609a892",
+      "file": "no-error-finding.toml"
+    },
+    {
+      "procedure_id": "provisional-credit",
+      "version": "1",
+      "access_label": "public",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "b281a113ed18ba75bceccc34ddd056a2e8af01580e0c46b72db10d6347937a4a",
+      "file": "provisional-credit.toml"
+    },
+    {
+      "procedure_id": "results-and-correction",
+      "version": "1",
+      "access_label": "public",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "24c0c6bcd6cbf4aa554bd0bd55f3b4549760ebad98421ca1959de351d7167cdb",
+      "file": "results-and-correction.toml"
+    },
+    {
+      "procedure_id": "unauthorized-transfer-liability",
+      "version": "1",
+      "access_label": "public",
+      "reviewed_by": "compliance reviewer",
+      "reviewed_on": "2026-11-27",
+      "sha256": "57e3780cd74565d8f3829890a5f57a6f8e6d33a17fed76d84c02f67da174241d",
+      "file": "unauthorized-transfer-liability.toml"
+    }
+  ],
+  "images": {
+    "Appendix-A-to-Part-1005:A-30(a)": [
+      "https://img.federalregister.gov/ER22MY13.242/ER22MY13.242_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-30(b)": [
+      "https://img.federalregister.gov/ER22MY13.243/ER22MY13.243_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-30(c)": [
+      "https://img.federalregister.gov/ER22MY13.244/ER22MY13.244_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-30(d)": [
+      "https://img.federalregister.gov/ER22MY13.245/ER22MY13.245_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-31": [
+      "https://img.federalregister.gov/ER18SE14.015/ER18SE14.015_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-32": [
+      "https://img.federalregister.gov/ER22MY13.247/ER22MY13.247_original_size.png",
+      "https://img.federalregister.gov/ER22MY13.248/ER22MY13.248_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-33": [
+      "https://img.federalregister.gov/ER22MY13.249/ER22MY13.249_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-34": [
+      "https://img.federalregister.gov/ER22MY13.250/ER22MY13.250_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-35": [
+      "https://img.federalregister.gov/ER22MY13.251/ER22MY13.251_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-36": [
+      "https://img.federalregister.gov/ER22MY13.252/ER22MY13.252_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-38": [
+      "https://img.federalregister.gov/ER22MY13.254/ER22MY13.254_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-39": [
+      "https://img.federalregister.gov/ER22MY13.255/ER22MY13.255_original_size.png",
+      "https://img.federalregister.gov/ER22MY13.256/ER22MY13.256_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-40": [
+      "https://img.federalregister.gov/ER18SE14.016/ER18SE14.016_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-41": [
+      "https://img.federalregister.gov/ER22MY13.258/ER22MY13.258_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-9": [
+      "https://img.federalregister.gov/ER27DE11.000/ER27DE11.000_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-10(a)": [
+      "https://img.federalregister.gov/ER22NO16.005/ER22NO16.005_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-10(b)": [
+      "https://img.federalregister.gov/ER22NO16.006/ER22NO16.006_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-10(c)": [
+      "https://img.federalregister.gov/ER22NO16.007/ER22NO16.007_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-10(d)": [
+      "https://img.federalregister.gov/ER22NO16.008/ER22NO16.008_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-10(e)": [
+      "https://img.federalregister.gov/ER22NO16.009/ER22NO16.009_original_size.png"
+    ],
+    "Appendix-A-to-Part-1005:A-10(f)": [
+      "https://img.federalregister.gov/ER22NO16.010/ER22NO16.010_original_size.png"
+    ]
+  }
+}
