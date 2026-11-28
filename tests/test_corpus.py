@@ -241,14 +241,13 @@ def tier_rows(database: DatabaseSettings, tier: str) -> list[tuple[str, str]]:
         ).fetchall()
 
 
-def snapshot_copy(tmp_path: Path, label: str) -> Path:
-    """The step-2 files under another manifest, so a load of them is a new snapshot."""
+def edited_copy(tmp_path: Path, edit: Callable[[dict[str, Any]], None]) -> Path:
+    """The step-2 files under an edited manifest: a load of them is a new snapshot."""
     directory = tmp_path / "snapshot"
     shutil.copytree(SNAPSHOT_DIR, directory)
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    (directory / "manifest.json").write_text(
-        json.dumps(manifest | {"label": label}), encoding="utf-8"
-    )
+    edit(manifest)
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     return directory
 
 
@@ -289,10 +288,11 @@ def test_a_load_that_fails_leaves_the_active_corpus_unchanged_for_every_tier(
         )
         raise RuntimeError("lost")
 
+    directory = edited_copy(tmp_path, lambda m: m.update(label="interrupted"))
     with monkeypatch.context() as patched:
         patched.setattr(PGVectorStore, "add_embeddings", insert_ten_then_fail)
         with loader_grant(), pytest.raises(RuntimeError, match="lost"):
-            load(database, snapshot_copy(tmp_path, "interrupted"), settings)
+            load(database, directory, settings)
     assert {tier: tier_rows(database, tier) for tier in TIERS} == before
 
 
@@ -318,13 +318,14 @@ def test_activation_is_refused_when_the_loaded_rows_differ_from_the_manifest(
             ids=kw["ids"][1:],
         )
 
+    directory = edited_copy(tmp_path, lambda m: m.update(label="withheld"))
     with monkeypatch.context() as patched:
         patched.setattr(PGVectorStore, "add_embeddings", insert_all_but_one)
         with (
             loader_grant(),
             pytest.raises(ValueError, match="differ from the manifest"),
         ):
-            load(database, snapshot_copy(tmp_path, "one row withheld"), settings)
+            load(database, directory, settings)
     assert {tier: tier_rows(database, tier) for tier in TIERS} == before
 
 
@@ -336,7 +337,7 @@ def test_a_new_snapshot_replaces_the_old_one_and_a_repeat_changes_nothing(
     settings: FoundrySettings,
     tmp_path: Path,
 ) -> None:
-    directory = snapshot_copy(tmp_path, "replacement")
+    directory = edited_copy(tmp_path, lambda m: m.update(label="replacement"))
     for _ in range(2):
         with loader_grant():
             load(database, directory, settings)
@@ -357,15 +358,6 @@ def database_unreached(monkeypatch: pytest.MonkeyPatch) -> None:
     unreached = Mock(side_effect=AssertionError("load reached the database"))
     monkeypatch.setattr(corpus, "connect", unreached)
     monkeypatch.setattr(corpus, "engine", unreached)
-
-
-def edited_copy(tmp_path: Path, edit: Callable[[dict[str, Any]], None]) -> Path:
-    directory = tmp_path / "snapshot"
-    shutil.copytree(SNAPSHOT_DIR, directory)
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    edit(manifest)
-    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    return directory
 
 
 @pytest.mark.parametrize(
