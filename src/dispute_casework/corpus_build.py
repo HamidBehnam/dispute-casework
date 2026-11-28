@@ -3,7 +3,8 @@
 fetch    download the part as XML and as rendered HTML and start manifest.json
 embed    write the snapshot in one content format into its own snapshot directory:
          the part, chunks.jsonl, embeddings.npy and the manifest
-load     replace the chunk rows in the database named by DATABASE_URL
+load     replace the chunk rows in the database named by DATABASE_URL with a
+         snapshot directory, by default the published default arm's
 
 embed and load need FOUNDRY_ENDPOINT.
 """
@@ -21,6 +22,7 @@ import numpy as np
 
 from dispute_casework.corpus import (
     CHUNKS,
+    DEFAULT_SNAPSHOT_DIR,
     EMBEDDINGS,
     HTML,
     MANIFEST,
@@ -192,7 +194,10 @@ def main() -> None:
     embed_command = commands.add_parser("embed")
     embed_command.add_argument("content_format")
     embed_command.add_argument("target", type=Path)
-    commands.add_parser("load")
+    load_command = commands.add_parser("load")
+    load_command.add_argument(
+        "snapshot", type=Path, nargs="?", default=DEFAULT_SNAPSHOT_DIR
+    )
     arguments = parser.parse_args()
     match arguments.command:
         case "fetch":
@@ -206,7 +211,7 @@ def main() -> None:
                 arguments.content_format,
             )
         case "load":
-            load(DatabaseSettings(), SNAPSHOT_DIR, FoundrySettings())
+            load(DatabaseSettings(), arguments.snapshot, FoundrySettings())
 
 
 if __name__ == "__main__":

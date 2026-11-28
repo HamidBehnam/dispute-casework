@@ -35,6 +35,8 @@ from dispute_casework.retrieval import METADATA_COLUMNS, SCHEMA, TABLE, open_sto
 SNAPSHOT = "2023-04-19"
 PART = "1005"
 SNAPSHOT_DIR = Path("corpus/ecfr") / SNAPSHOT
+# The arm docs/results/0011-corpus-comparison.json publishes as the default.
+DEFAULT_SNAPSHOT_DIR = Path("corpus/ecfr") / f"{SNAPSHOT}-content-format-2"
 MANIFEST = "manifest.json"
 XML = f"part-{PART}.xml"
 HTML = f"part-{PART}.html"

@@ -10,6 +10,7 @@ import pytest
 
 from dispute_casework import corpus_build
 from dispute_casework.corpus import (
+    DEFAULT_SNAPSHOT_DIR,
     HTML,
     PART,
     SNAPSHOT_DIR,
@@ -91,19 +92,24 @@ def test_interrupted_embed_leaves_the_snapshot_matching_its_manifest(
     assert not target.exists()
 
 
+@pytest.mark.parametrize(
+    ("arguments", "snapshot"),
+    [([], DEFAULT_SNAPSHOT_DIR), (["corpus/ecfr/2023-04-19"], SNAPSHOT_DIR)],
+    ids=["default", "named"],
+)
 def test_load_command_reads_database_url_from_the_environment(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], snapshot: Path
 ) -> None:
     url = "postgresql://casework:secret@db:5432/casework"
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("FOUNDRY_ENDPOINT", "https://unused")
-    monkeypatch.setattr(sys, "argv", ["corpus_build", "load"])
+    monkeypatch.setattr(sys, "argv", ["corpus_build", "load", *arguments])
     load = Mock()
     monkeypatch.setattr(corpus_build, "load", load)
     corpus_build.main()
     load.assert_called_once_with(
         DatabaseSettings(url=url),
-        SNAPSHOT_DIR,
+        snapshot,
         FoundrySettings(endpoint="https://unused"),
     )
     assert repr(DatabaseSettings(url=url)).count("secret") == 0
