@@ -3,7 +3,9 @@
 `fetch` downloads every source and records, in sources.json, the URL it was
 fetched from, the date, its size and its sha256. A source whose copyright status
 is not established is recorded but not kept: its file is not written, so it never
-enters the repository.
+enters the repository. Nothing is written until every answer is a PDF and every
+source already recorded answers with its recorded bytes, and the directory is
+created only then, inside a parent that must exist.
 
     python -m dispute_casework.sources
 """
@@ -80,25 +82,39 @@ SOURCES = [
 
 
 def fetch(directory: Path) -> None:
+    if not directory.parent.is_dir():
+        raise FileNotFoundError(f"{directory.parent} does not exist")
+    recorded: dict[str, dict[str, Any]] = (
+        json.loads((directory / RECORD).read_text(encoding="utf-8"))
+        if (directory / RECORD).exists()
+        else {}
+    )
     record: dict[str, dict[str, Any]] = {}
-    directory.mkdir(parents=True, exist_ok=True)
+    answers: dict[str, bytes] = {}
     with httpx.Client(timeout=120, follow_redirects=True) as client:
         for source in SOURCES:
             response = client.get(source.url)
             response.raise_for_status()
-            if not response.headers["content-type"].startswith("application/pdf"):
-                raise ValueError(
-                    f"{source.url} answered {response.headers['content-type']}"
-                )
-            if source.kept:
-                (directory / source.name).write_bytes(response.content)
+            content_type = response.headers.get("content-type", "")
+            if not content_type.startswith("application/pdf") or not (
+                response.content.startswith(b"%PDF-")
+            ):
+                raise ValueError(f"{source.url} answered {content_type!r}, not a PDF")
+            sha256 = hashlib.sha256(response.content).hexdigest()
+            if source.name in recorded and recorded[source.name]["sha256"] != sha256:
+                raise ValueError(f"{source.url} answered other bytes than {RECORD}")
+            answers[source.name] = response.content
             record[source.name] = {
                 "url": str(response.url),
                 "fetched_on": date.today().isoformat(),
                 "bytes": len(response.content),
-                "sha256": hashlib.sha256(response.content).hexdigest(),
+                "sha256": sha256,
                 "kept": source.kept,
             }
+    directory.mkdir(exist_ok=True)
+    for source in SOURCES:
+        if source.kept:
+            (directory / source.name).write_bytes(answers[source.name])
     (directory / RECORD).write_text(
         json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
