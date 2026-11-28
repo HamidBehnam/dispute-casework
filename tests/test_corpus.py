@@ -573,6 +573,14 @@ def test_load_refuses_a_listed_procedure_without_chunks(tmp_path: Path) -> None:
         chunks[:] = [c for c in chunks if c.get("procedure_id") != "fraud-escalation"]
 
     directory = edited_default_copy(tmp_path, edit_chunks=drop_fraud_escalation)
+    _, chunks, vectors = read_corpus(DEFAULT_SNAPSHOT_DIR)
+    kept = [
+        i for i, c in enumerate(chunks) if c.get("procedure_id") != "fraud-escalation"
+    ]
+    np.save(directory / "embeddings.npy", vectors[kept])
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    manifest["files"]["embeddings.npy"] = sha256(directory / "embeddings.npy")
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="does not hold every procedure"):
         load(UNREACHED, directory, UNUSED)
 
