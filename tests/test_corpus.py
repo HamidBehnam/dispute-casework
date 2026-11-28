@@ -615,3 +615,103 @@ def test_a_load_is_refused_while_another_holds_the_load_lock(
     with loader_grant():
         load(database, directory, settings)
     assert {tier_rows(database, tier)[0][1] for tier in TIERS} == {snapshot_id}
+
+
+@pytest.fixture
+def default_loaded(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    settings: FoundrySettings,
+) -> Iterator[dict[str, Any]]:
+    """The default snapshot loaded and active; the step-2 snapshot again after."""
+    with loader_grant():
+        load(database, DEFAULT_SNAPSHOT_DIR, settings)
+    yield verified_manifest(DEFAULT_SNAPSHOT_DIR)
+    with loader_grant():
+        load(database, SNAPSHOT_DIR, settings)
+
+
+def rows_by_source_and_label(
+    database: DatabaseSettings, tier: str
+) -> dict[tuple[str, str], int]:
+    with connect(database, options=f"-c role={tier}") as connection:
+        counted = connection.execute(
+            "SELECT source, access_label, count(*) FROM corpus.chunks GROUP BY 1, 2"
+        ).fetchall()
+    return {(source, label): count for source, label, count in counted}
+
+
+def test_the_default_load_shows_each_tier_its_procedures_by_label(
+    default_loaded: dict[str, Any], database: DatabaseSettings
+) -> None:
+    public = {
+        ("regulation", "public"): 741,
+        ("commentary", "public"): 1001,
+        ("appendix", "public"): 84,
+        ("procedure", "public"): 27,
+    }
+    assert rows_by_source_and_label(database, "tier_public") == public
+    assert rows_by_source_and_label(database, "tier_full") == public | {
+        ("procedure", "restricted"): 9
+    }
+
+
+def recorded_versions(
+    superuser: DatabaseSettings, procedure_ids: list[str]
+) -> list[tuple[str, ...]]:
+    with connect(superuser) as connection:
+        return [
+            tuple(str(value) for value in row)
+            for row in connection.execute(
+                "SELECT procedure_id, version, access_label, reviewed_by,"
+                " reviewed_on, sha256 FROM corpus.procedure_versions"
+                " WHERE procedure_id = ANY(%s) ORDER BY 1",
+                (procedure_ids,),
+            ).fetchall()
+        ]
+
+
+def test_the_default_load_records_each_procedure_version_once(
+    default_loaded: dict[str, Any],
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    superuser: DatabaseSettings,
+    settings: FoundrySettings,
+) -> None:
+    listed = sorted(default_loaded["procedures"], key=lambda row: row["procedure_id"])
+    expected = [
+        tuple(row[key] for key in ("procedure_id", "version", "access_label"))
+        + (row["reviewed_by"], row["reviewed_on"], row["sha256"])
+        for row in listed
+    ]
+    ids = [row["procedure_id"] for row in listed]
+    assert len(expected) == 10
+    assert recorded_versions(superuser, ids) == expected
+    with loader_grant():
+        load(database, DEFAULT_SNAPSHOT_DIR, settings)
+    assert recorded_versions(superuser, ids) == expected
+
+
+def test_a_procedure_version_loaded_before_with_other_content_is_refused(
+    default_loaded: dict[str, Any],
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    settings: FoundrySettings,
+    tmp_path: Path,
+) -> None:
+    before = {tier: tier_rows(database, tier) for tier in TIERS}
+
+    def edit_fraud_escalation(manifest: dict[str, Any]) -> None:
+        procedure = directory / "procedures/fraud-escalation.toml"
+        procedure.write_text(procedure.read_text(encoding="utf-8") + "\n")
+        row = next(r for r in manifest["procedures"] if r["file"] == procedure.name)
+        row["sha256"] = sha256(procedure)
+
+    directory = tmp_path / "default"
+    edited_default_copy(tmp_path, edit_manifest=edit_fraud_escalation)
+    with (
+        loader_grant(),
+        pytest.raises(ValueError, match="fraud-escalation version 1 was loaded"),
+    ):
+        load(database, directory, settings)
+    assert {tier: tier_rows(database, tier) for tier in TIERS} == before

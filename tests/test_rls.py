@@ -11,6 +11,7 @@ import psycopg
 import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_postgres import PGEngine, PGVectorStore
+from test_app_tables import privileges, relation
 
 from dispute_casework.corpus import SNAPSHOT_DIR, activate, load
 from dispute_casework.database import LOADER, TIERS, DatabaseSettings, connect, engine
@@ -407,4 +408,83 @@ def test_a_procedure_chunk_that_is_not_its_reviewed_version_is_refused(
         )
         with pytest.raises(refused):
             loader.execute(PROBE_CHUNK, values)
+        loader.rollback()
+
+
+CORPUS_TABLES = [
+    "corpus.chunks",
+    "corpus.corpus_snapshots",
+    "corpus.procedure_versions",
+    "corpus.access_labels",
+]
+CORPUS_PRIVILEGES = {
+    "tier_public": [{"SELECT"}, {"SELECT"}, set(), set()],
+    "tier_full": [{"SELECT"}, {"SELECT"}, set(), set()],
+    "corpus_loader": [
+        {"SELECT", "INSERT", "UPDATE", "DELETE"},
+        {"SELECT", "INSERT", "UPDATE"},
+        {"SELECT", "INSERT"},
+        set(),
+    ],
+    "dcw_service": [set(), set(), set(), set()],
+}
+
+
+@pytest.mark.parametrize("role", CORPUS_PRIVILEGES)
+def test_each_role_holds_exactly_its_corpus_privileges(
+    database: DatabaseSettings, role: str
+) -> None:
+    with connect(database) as connection:
+        held = [privileges(connection, role, table) for table in CORPUS_TABLES]
+        readable = {
+            column
+            for (column,) in connection.execute(
+                "SELECT attname FROM pg_attribute WHERE attrelid = %s::oid"
+                " AND attnum > 0 AND NOT attisdropped"
+                " AND has_column_privilege(%s, attrelid, attnum, 'SELECT')",
+                (relation(connection, "corpus.corpus_snapshots"), role),
+            ).fetchall()
+        }
+    assert held == CORPUS_PRIVILEGES[role]
+    expected_columns = {
+        "tier_public": {"snapshot_id", "active"},
+        "tier_full": {"snapshot_id", "active"},
+        "corpus_loader": {"snapshot_id", "ecfr_date", "loaded_at", "active"},
+        "dcw_service": set(),
+    }
+    assert readable == expected_columns[role]
+
+
+def test_a_second_active_snapshot_is_refused(
+    rows: dict[str, set[str]],
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
+        with pytest.raises(psycopg.errors.UniqueViolation, match="one_active_snapshot"):
+            loader.execute(
+                "UPDATE corpus.corpus_snapshots SET active = true"
+                " WHERE snapshot_id = %s",
+                (INACTIVE,),
+            )
+        loader.rollback()
+
+
+def test_a_chunk_naming_an_unknown_snapshot_is_refused(
+    rows: dict[str, set[str]],
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    values = {
+        "embedding": str([0.0] * 1536),
+        "procedure_id": "fixture-public",
+        "procedure_version": "1",
+        "access_label": "public",
+    }
+    with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
+        loader.execute(PROBE_CHUNK, values | {"snapshot": ACTIVE})
+        with pytest.raises(
+            psycopg.errors.ForeignKeyViolation, match="chunks_corpus_snapshot_fkey"
+        ):
+            loader.execute(PROBE_CHUNK, values | {"snapshot": "no-such-snapshot"})
         loader.rollback()
