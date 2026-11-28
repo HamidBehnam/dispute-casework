@@ -1,13 +1,14 @@
-"""The bank's procedures: one TOML file per procedure version in corpus/procedures/.
+"""The bank's procedures: one TOML file per procedure in corpus/procedures/.
 
-A file names its reviewer's role and, once the review is done, the review date.
-A file without reviewed_on has not been reviewed, and it is refused wherever it
-would reach the corpus: when the corpus is embedded and when it is loaded.
+The corpus holds the current version of each procedure; a new version replaces
+its file, and procedure_versions keeps the history. A file names its reviewer's
+role and, once the review is done, the review date. A file without reviewed_on
+has not been reviewed and is refused when the corpus is embedded; at load, a
+manifest row without a review date is refused.
 """
 
 import hashlib
 import tomllib
-from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -75,13 +76,14 @@ def read_procedures(directory: Path, paragraph_ids: set[str]) -> list[Procedure]
         if unknown:
             raise ValueError(f"{path.name} cites IDs not in the part: {unknown}")
         procedures.append(Procedure(path, hashlib.sha256(content).hexdigest(), record))
-    versions = Counter(
-        (procedure.record.procedure_id, procedure.record.version)
-        for procedure in procedures
-    )
-    repeated = [version for version, count in versions.items() if count > 1]
+    files: dict[str, list[str]] = {}
+    for procedure in procedures:
+        files.setdefault(procedure.record.procedure_id, []).append(procedure.path.name)
+    repeated = {
+        procedure_id: names for procedure_id, names in files.items() if len(names) > 1
+    }
     if repeated:
-        raise ValueError(f"procedure versions in more than one file: {repeated}")
+        raise ValueError(f"procedures in more than one file: {repeated}")
     return procedures
 
 
