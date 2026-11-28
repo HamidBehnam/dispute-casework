@@ -91,6 +91,8 @@ def retrieve(
 def rerank(
     settings: FoundrySettings, query: str, candidates: list[Document], top_n: int
 ) -> list[Document]:
+    # No max_tokens_per_doc is sent: the cohere SDK documents a default of 4,096
+    # tokens per document, and a value would change the recorded request bodies.
     response = reranker(settings).rerank(
         model=RERANK_DEPLOYMENT,
         query=query,
