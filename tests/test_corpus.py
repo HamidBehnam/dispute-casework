@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import shutil
@@ -15,6 +16,7 @@ from langchain_postgres import PGVectorStore
 
 from dispute_casework import corpus
 from dispute_casework.corpus import (
+    DEFAULT_SNAPSHOT_DIR,
     SNAPSHOT,
     SNAPSHOT_DIR,
     chunk_contents,
@@ -168,11 +170,13 @@ def database_unreached(monkeypatch: pytest.MonkeyPatch) -> None:
     """A refusal is tested to come before any connection, not to fail at one.
 
     Every route to the database, sync or async, password or Entra, opens a
-    psycopg connection, so the two connect methods are where it is stopped.
+    psycopg connection, so its connect methods, and the module's alias of the
+    sync one, are where it is stopped.
     """
     unreached = Mock(side_effect=AssertionError("load reached the database"))
     monkeypatch.setattr(psycopg.Connection, "connect", unreached)
     monkeypatch.setattr(psycopg.AsyncConnection, "connect", unreached)
+    monkeypatch.setattr(psycopg, "connect", unreached)
 
 
 @pytest.mark.usefixtures("database_unreached")
@@ -438,17 +442,31 @@ def test_the_embedding_version_is_the_deployed_and_the_recorded_one() -> None:
     ],
     ids=["unreviewed", "changed since embedding"],
 )
+@pytest.mark.usefixtures("database_unreached")
 def test_load_refuses_a_procedure_the_manifest_lists_unreviewed_or_changed(
     tmp_path: Path, entry: dict[str, str], refused: str
 ) -> None:
-    procedures = tmp_path / "procedures"
-    procedures.mkdir()
-    (procedures / "a.toml").write_text("procedure", encoding="utf-8")
+    procedure = b"procedure"
     row = {
         "file": "a.toml",
-        "sha256": sha256(procedures / "a.toml"),
+        "sha256": hashlib.sha256(procedure).hexdigest(),
         "reviewed_on": "2026-11-30",
     }
     directory = edited_copy(tmp_path, lambda m: m.update({"procedures": [row | entry]}))
+    (directory / "procedures").mkdir()
+    (directory / "procedures/a.toml").write_bytes(procedure)
     with pytest.raises(ValueError, match=refused):
-        read_corpus(directory, procedures)
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_a_snapshot_loads_its_own_procedure_files_from_any_tree(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "elsewhere" / "n2"
+    shutil.copytree(DEFAULT_SNAPSHOT_DIR, directory)
+    read_corpus(directory.resolve())
+    with (directory / "procedures/fraud-escalation.toml").open("a") as procedure:
+        procedure.write("\n")
+    with pytest.raises(ValueError, match="fraud-escalation.toml does not match"):
+        load(UNREACHED, directory, UNUSED)

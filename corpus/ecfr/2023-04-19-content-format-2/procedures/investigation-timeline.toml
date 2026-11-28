@@ -1,0 +1,14 @@
+procedure_id = "investigation-timeline"
+version = "1"
+title = "Investigation time limits"
+access_label = "public"
+reviewed_by = "compliance reviewer"
+reviewed_on = 2026-11-27
+cites = ["1005.11(c)(1)", "1005.11(c)(2)", "1005.11(c)(3)", "1005.11(c)(3)(i)", "1005.11(c)(3)(ii)", "1005.11(c)(3)-1"]
+paragraphs = [
+  "Begin the investigation promptly. The Bank determines whether an error occurred within 10 business days of receiving the notice and reports the result within three business days after the determination (§ 1005.11(c)(1)).",
+  "If the investigation cannot be completed in 10 business days, the Bank may take up to 45 days from receipt of the notice, but only if it provisionally credits the account within the 10 business days as set out in the provisional credit procedure (§ 1005.11(c)(2)).",
+  "Use 20 business days in place of 10 when the notice involves a transfer made within 30 days after the first deposit to the account (§ 1005.11(c)(3)(i)).",
+  "Use 90 days in place of 45 when the transfer was not initiated within a state, resulted from a point-of-sale debit card transaction, or occurred within 30 days after the first deposit to the account (§ 1005.11(c)(3)(ii)). The point-of-sale extension covers all debit card transactions at merchants, including mail and telephone orders (comment 1005.11(c)(3)-1).",
+  "Business days are the days on the Bank's published calendar. The deadline dates for a case are computed by the deadline tool, never by hand.",
+]

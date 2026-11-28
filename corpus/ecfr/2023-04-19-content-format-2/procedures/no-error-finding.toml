@@ -1,0 +1,12 @@
+procedure_id = "no-error-finding"
+version = "1"
+title = "When no error, or a different error, is found"
+access_label = "public"
+reviewed_by = "compliance reviewer"
+reviewed_on = 2026-11-27
+cites = ["1005.11(d)", "1005.11(d)(1)", "1005.11(d)(2)", "1005.11(d)(2)(i)", "1005.11(d)(2)(ii)", "1005.11(d)(1)-1", "1005.11(d)-1", "1005.11(d)(2)-1"]
+paragraphs = [
+  "When the investigation finds no error, or an error different from the one alleged, follow this procedure as well as the time limits (§ 1005.11(d); comment 1005.11(d)-1).",
+  "The report to the customer includes a written explanation of the findings and tells the customer of the right to request the documents the Bank relied on (§ 1005.11(d)(1)). Copies sent on request must be in a form the customer can understand (comment 1005.11(d)(1)-1).",
+  "When debiting a provisional credit, notify the customer of the date and amount of the debit, and that for five business days after the notice the Bank will honor checks, drafts and similar items payable to third parties, and preauthorized transfers, without overdraft charges caused by the debit, for items it would have paid had the credit not been debited (§ 1005.11(d)(2)(i) and (ii)). The Bank may instead notify the customer that the debit will be made five business days after the notice, on a stated date (comment 1005.11(d)(2)-1).",
+]

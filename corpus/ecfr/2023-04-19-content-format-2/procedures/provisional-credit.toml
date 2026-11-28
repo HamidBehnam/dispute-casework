@@ -1,0 +1,13 @@
+procedure_id = "provisional-credit"
+version = "1"
+title = "Provisional credit during an extended investigation"
+access_label = "public"
+reviewed_by = "compliance reviewer"
+reviewed_on = 2026-11-27
+cites = ["1005.11(c)(2)(i)", "1005.11(c)(2)(i)(A)", "1005.11(c)(2)(ii)", "1005.11(c)(2)(i)-1"]
+paragraphs = [
+  "When the investigation will take longer than 10 business days, credit the account in the amount of the alleged error, including interest where it applies, within 10 business days of receiving the notice (§ 1005.11(c)(2)(i)).",
+  "Within two business days after the credit posts, tell the customer the amount and the date of the provisional credit, and give the customer full use of the funds during the investigation (§ 1005.11(c)(2)(ii)).",
+  "If the Bank required written confirmation of an oral notice and did not receive it within 10 business days, the Bank need not provisionally credit the account (§ 1005.11(c)(2)(i)(A)). Every other requirement of the error resolution procedures still applies (comment 1005.11(c)(2)(i)-1).",
+  "Record the credit, the notice sent and their dates in the case file before the case moves on.",
+]
