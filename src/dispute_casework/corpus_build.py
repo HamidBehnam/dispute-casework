@@ -13,7 +13,7 @@ import argparse
 import json
 import shutil
 from collections import Counter
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -165,6 +165,7 @@ def embed_corpus(
     settings: FoundrySettings,
     procedures_dir: Path,
     content_format: str,
+    today: date,
 ) -> None:
     """Writes the snapshot in one content format into its own snapshot directory,
     with copies of the part and of the procedure files its chunks are built from."""
@@ -173,6 +174,13 @@ def embed_corpus(
             f"{target} is the source snapshot; embed writes a new snapshot directory"
         )
     chunks, manifest = corpus_chunks(source, procedures_dir, content_format)
+    late = [
+        row["file"]
+        for row in manifest["procedures"]
+        if date.fromisoformat(row["reviewed_on"]) > today
+    ]
+    if late:
+        raise ValueError(f"procedures reviewed after {today}: {late}")
     vectors = embed(settings, [chunk["content"] for chunk in chunks])
     (target / PROCEDURES).mkdir(parents=True, exist_ok=True)
     for name in (XML, HTML):
@@ -229,6 +237,7 @@ def main() -> None:
                 FoundrySettings(),
                 PROCEDURES_DIR,
                 arguments.content_format,
+                datetime.now(UTC).date(),
             )
         case "load":
             load(DatabaseSettings(), arguments.snapshot, FoundrySettings())
