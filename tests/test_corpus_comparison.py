@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from functools import partial
+from importlib.metadata import version
 from pathlib import Path
 from statistics import fmean
 from typing import Any
@@ -244,6 +245,17 @@ def results(measured: dict[str, list[ArmOutcome]]) -> dict[str, Any]:
             "confidence_level": CONFIDENCE_LEVEL,
             "bootstrap": {"method": "percentile", "resamples": RESAMPLES, "seed": SEED},
             "gate_strata": list(GATE_STRATA),
+            "versions": {
+                package: version(package)
+                for package in (
+                    "deepeval",
+                    "ir-measures",
+                    "pytrec-eval-terrier",
+                    "scipy",
+                    "langchain-postgres",
+                    "numpy",
+                )
+            },
         },
         "arms": {
             arm: {
