@@ -195,8 +195,9 @@ def read_corpus(
         raise ValueError(
             f"{CHUNKS} does not hold exactly the paragraphs of the listed procedures"
         )
-    for paragraph_id, fields in expected.items():
-        if {key: held[paragraph_id].get(key) for key in fields} != fields:
+    for paragraph_id, chunk in held.items():
+        fields = expected.get(paragraph_id, {})
+        if not fields or {key: chunk.get(key) for key in fields} != fields:
             raise ValueError(f"{paragraph_id} does not match its procedure file")
     vectors = np.load(directory / EMBEDDINGS)
     if (
