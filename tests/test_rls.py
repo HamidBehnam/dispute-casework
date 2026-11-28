@@ -47,7 +47,8 @@ def rows(
     with loader_grant():
         for snapshot_id in (INACTIVE, ACTIVE):
             insert_snapshot(database, settings, snapshot_id, labelled)
-        activate(database, ACTIVE, {"chunks": {"procedure": len(labelled)}})
+        with connect(database, options=f"-c role={LOADER}") as loader:
+            activate(loader, ACTIVE, {"chunks": {"procedure": len(labelled)}})
     yield {
         label: {
             paragraph_id for paragraph_id, row_label in labelled if row_label == label
@@ -68,12 +69,21 @@ def insert_snapshot(
         f"{paragraph_id}: a {label} paragraph about a {KEYWORD}"
         for paragraph_id, label in labelled
     ]
+    """Rows of one fixture procedure per label, each with its version row."""
     with connect(database, options=f"-c role={LOADER}") as loader:
         loader.execute(
             "INSERT INTO corpus.corpus_snapshots (snapshot_id, ecfr_date)"
             " VALUES (%s, '2026-01-01')",
             (snapshot_id,),
         )
+        for label in {label for _, label in labelled}:
+            loader.execute(
+                "INSERT INTO corpus.procedure_versions (procedure_id, version,"
+                " access_label, reviewed_by, reviewed_on, sha256) VALUES"
+                " (%s, '1', %s, 'compliance reviewer', '2026-01-01', 'fixture')"
+                " ON CONFLICT (procedure_id, version) DO NOTHING",
+                (f"fixture-{label}", label),
+            )
     loader_engine = engine(database, 1, 0, options=f"-c role={LOADER}")
     try:
         open_store(loader_engine, settings).add_embeddings(
@@ -85,10 +95,12 @@ def insert_snapshot(
                     "part": "fixture",
                     "section": "fixture",
                     "source": "procedure",
-                    "legal_status": "procedure",
+                    "legal_status": "no_legal_force",
                     "snapshot": date(2026, 1, 1),
                     "access_label": label,
                     "corpus_snapshot": snapshot_id,
+                    "procedure_id": f"fixture-{label}",
+                    "procedure_version": "1",
                 }
                 for paragraph_id, label in labelled
             ],
@@ -211,7 +223,7 @@ def test_the_login_holds_no_corpus_privilege_without_a_role_while_granted_the_lo
                 " paragraph_id, part, section, source, legal_status, snapshot,"
                 " access_label, corpus_snapshot) VALUES (gen_random_uuid(), 'probe',"
                 " %s, to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture',"
-                " 'fixture', 'procedure', 'procedure', '2026-01-01', 'public',"
+                " 'fixture', 'regulation', 'binding', '2026-01-01', 'public',"
                 " 'probe')",
                 (str([0.0] * 1536),),
             )
@@ -334,7 +346,7 @@ def test_the_access_label_key_is_enforced_without_a_grant_on_the_labels(
         " paragraph_id, part, section, source, legal_status, snapshot,"
         " access_label, corpus_snapshot) VALUES (gen_random_uuid(), 'probe', %s,"
         " to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture', 'fixture',"
-        " 'procedure', 'procedure', '2026-01-01', %s, 'label-probe')"
+        " 'regulation', 'binding', '2026-01-01', %s, 'label-probe')"
     )
     with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
         loader.execute(
@@ -344,4 +356,55 @@ def test_the_access_label_key_is_enforced_without_a_grant_on_the_labels(
         loader.execute(insert, (str([0.0] * 1536), "restricted"))
         with pytest.raises(psycopg.errors.ForeignKeyViolation, match="access_label"):
             loader.execute(insert, (str([0.0] * 1536), "secret"))
+        loader.rollback()
+
+
+PROBE_CHUNK = (
+    "INSERT INTO corpus.chunks (chunk_id, content, embedding, content_tsv,"
+    " paragraph_id, part, section, source, legal_status, snapshot, access_label,"
+    " corpus_snapshot, procedure_id, procedure_version) VALUES (gen_random_uuid(),"
+    " 'probe', %(embedding)s, to_tsvector('pg_catalog.english', 'probe'), 'probe',"
+    " 'fixture', 'fixture', 'procedure', 'no_legal_force', '2026-01-01',"
+    " %(access_label)s, %(snapshot)s, %(procedure_id)s, %(procedure_version)s)"
+)
+
+
+@pytest.mark.parametrize(
+    ("columns", "refused"),
+    [
+        (
+            {"procedure_id": "fixture-restricted", "access_label": "public"},
+            psycopg.errors.ForeignKeyViolation,
+        ),
+        (
+            {"procedure_id": None, "access_label": "restricted"},
+            psycopg.errors.CheckViolation,
+        ),
+    ],
+    ids=["label other than its version row's", "no procedure named"],
+)
+def test_a_procedure_chunk_that_is_not_its_reviewed_version_is_refused(
+    rows: dict[str, set[str]],
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    columns: dict[str, str | None],
+    refused: type[Exception],
+) -> None:
+    values = {
+        "embedding": str([0.0] * 1536),
+        "snapshot": ACTIVE,
+        "procedure_version": "1" if columns["procedure_id"] else None,
+    } | columns
+    with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
+        loader.execute(
+            PROBE_CHUNK,
+            values
+            | {
+                "procedure_id": "fixture-restricted",
+                "procedure_version": "1",
+                "access_label": "restricted",
+            },
+        )
+        with pytest.raises(refused):
+            loader.execute(PROBE_CHUNK, values)
         loader.rollback()
