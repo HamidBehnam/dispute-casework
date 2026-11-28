@@ -221,7 +221,7 @@ def store(
     engines: dict[str, PGEngine],
     settings: FoundrySettings,
 ) -> PGVectorStore:
-    """The corpus loaded by the application login, read through tier_full."""
+    """The step-2 snapshot loaded by the application login, read through tier_full."""
     with loader_grant():
         load(database, SNAPSHOT_DIR, settings)
     return open_store(engines["tier_full"], settings)

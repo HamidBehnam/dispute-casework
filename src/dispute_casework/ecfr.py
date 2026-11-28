@@ -33,7 +33,10 @@ LEGAL_STATUS = {
 }
 # Use of the model clauses protects an institution from liability (Supplement I,
 # Appendix A comment 2); Appendix C is codified text like the sections.
-APPENDIX_LEGAL_STATUS = {"A": "model_form", "C": "binding"}
+APPENDIX_LEGAL_STATUS = {
+    "Appendix-A-to-Part-1005": "model_form",
+    "Appendix-C-to-Part-1005": "binding",
+}
 
 # Italic runs are wrapped in ⟨ ⟩ so that the pattern can pick up the italic
 # heading that follows a comment number. A few comments carry their number
@@ -77,7 +80,7 @@ class Paragraph:
     @property
     def legal_status(self) -> str:
         if self.source == "appendix":
-            return APPENDIX_LEGAL_STATUS[self.section.split("-")[1]]
+            return APPENDIX_LEGAL_STATUS[self.section]
         return LEGAL_STATUS[self.source]
 
 
