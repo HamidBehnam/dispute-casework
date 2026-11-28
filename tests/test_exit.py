@@ -41,9 +41,13 @@ CUTOFFS = {
     "hybrid_keyword_rerank": [RERANK_TOP_N],
 }
 RERANK_OF = {"dense_rerank": "dense", "hybrid_keyword_rerank": "hybrid_keyword"}
-GATE_D_NOT_MET = (
-    "ADR 0004: gate d is not met in the recorded run; the figures are in "
-    "docs/results/0004-exit-run.json."
+UNDER_THRESHOLD = (
+    "ADR 0004, gate d: recall@5 after rerank is under 0.85 in the recorded run "
+    "(docs/results/0004-exit-run.json)."
+)
+UNDER_FUSED_TOP_5 = (
+    "ADR 0004, gate d: recall@5 after rerank is under recall@5 of the fused top 5 "
+    "in the recorded run (docs/results/0004-exit-run.json)."
 )
 
 
@@ -373,15 +377,26 @@ def test_exit_gates(step2_store: PGVectorStore, settings: FoundrySettings) -> No
 # and the tests below replay what was written.
 @pytest.mark.vcr(record_mode="none")
 @pytest.mark.default_cassette("test_exit_gates")
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=GATE_D_NOT_MET)
-def test_recall_at_5_after_rerank_gate(
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=UNDER_THRESHOLD)
+def test_recall_at_5_after_rerank_reaches_the_threshold(
     step2_store: PGVectorStore, settings: FoundrySettings
 ) -> None:
     gated = gate_strata(measure(step2_store, settings, QUERIES))
-    after_rerank = recall(gated, "hybrid_keyword_rerank", 5)
 
-    assert after_rerank >= 0.85
-    assert after_rerank >= recall(gated, "hybrid_keyword", 5)
+    assert recall(gated, "hybrid_keyword_rerank", 5) >= 0.85
+
+
+@pytest.mark.vcr(record_mode="none")
+@pytest.mark.default_cassette("test_exit_gates")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=UNDER_FUSED_TOP_5)
+def test_recall_at_5_after_rerank_is_not_below_the_fused_top_5(
+    step2_store: PGVectorStore, settings: FoundrySettings
+) -> None:
+    gated = gate_strata(measure(step2_store, settings, QUERIES))
+
+    assert recall(gated, "hybrid_keyword_rerank", 5) >= recall(
+        gated, "hybrid_keyword", 5
+    )
 
 
 @pytest.mark.vcr(record_mode="none")
