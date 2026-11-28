@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from test_corpus_comparison import ARM_DIRECTORIES
 
 from dispute_casework import corpus_build
 from dispute_casework.corpus import (
@@ -27,7 +28,7 @@ from dispute_casework.corpus_build import (
     fetch,
 )
 from dispute_casework.database import DatabaseSettings
-from dispute_casework.ecfr import parse_part
+from dispute_casework.ecfr import PARSER_VERSION, parse_part
 from dispute_casework.foundry import FoundrySettings
 from dispute_casework.procedures import PROCEDURES_DIR, read_procedures
 
@@ -124,8 +125,11 @@ def test_embed_refuses_a_source_file_the_manifest_does_not_list(
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     del manifest["files"][unlisted]
     (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    embed = Mock(return_value=[])
-    monkeypatch.setattr(corpus_build, "embed", embed)
+    monkeypatch.setattr(
+        corpus_build,
+        "embed",
+        Mock(side_effect=AssertionError("embedded with a source file unlisted")),
+    )
     parse = Mock(return_value=[])
     monkeypatch.setattr(corpus_build, "parse_part", parse)
     procedures = tmp_path / "procedures"
@@ -133,7 +137,6 @@ def test_embed_refuses_a_source_file_the_manifest_does_not_list(
     with pytest.raises(ValueError, match=f"{unlisted} has no sha256"):
         embed_corpus(directory, tmp_path / "format-2", SETTINGS, procedures, "2")
     parse.assert_not_called()
-    embed.assert_not_called()
 
 
 def test_embed_refuses_a_procedure_that_has_not_been_reviewed(
@@ -235,21 +238,15 @@ def test_embed_command_writes_the_named_format_into_the_named_directory(
     )
 
 
-ARMS = sorted(
-    path.parent
-    for path in (REPOSITORY / "corpus/ecfr").rglob("manifest.json")
-    if json.loads(path.read_text(encoding="utf-8"))["parser_version"] == "2"
-)
-
-
-@pytest.mark.parametrize(
-    "directory", ARMS, ids=[str(arm.relative_to(REPOSITORY)) for arm in ARMS]
-)
-def test_every_committed_arm_is_its_recorded_content_format(directory: Path) -> None:
+@pytest.mark.parametrize("arm", ["N1", "N2"])
+def test_every_committed_arm_is_its_recorded_content_format(arm: str) -> None:
+    directory = REPOSITORY / ARM_DIRECTORIES[arm]
     manifest = verified_manifest(directory)
-    chunks, _ = corpus_chunks(
+    assert manifest["parser_version"] == PARSER_VERSION
+    chunks, rendered = corpus_chunks(
         directory, PROCEDURES_DIR, manifest["content_format_version"]
     )
     assert (directory / "chunks.jsonl").read_text(encoding="utf-8") == chunks_jsonl(
         chunks
     )
+    assert rendered == manifest
