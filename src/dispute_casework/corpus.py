@@ -27,12 +27,13 @@ import numpy.typing as npt
 from psycopg import Connection
 
 from dispute_casework.database import LOADER, DatabaseSettings, connect, engine
-from dispute_casework.ecfr import Paragraph
+from dispute_casework.ecfr import ACCESS_LABEL, Paragraph
 from dispute_casework.foundry import (
     EMBEDDING_DEPLOYMENT,
     EMBEDDING_DIMENSIONS,
     FoundrySettings,
 )
+from dispute_casework.procedures import read_procedures, require_reviewed
 from dispute_casework.retrieval import METADATA_COLUMNS, SCHEMA, TABLE, open_store
 
 SNAPSHOT = "2023-04-19"
@@ -125,22 +126,14 @@ def require_listed(manifest: dict[str, Any], *names: str) -> None:
 def read_corpus(
     directory: Path,
 ) -> tuple[dict[str, Any], list[dict[str, str]], npt.NDArray[np.float32]]:
-    """The verified snapshot files, refused unless they match the query path."""
+    """The verified snapshot files, refused unless they match the query path, each
+    record carries its source's label and every procedure record is a reviewed
+    file's paragraph."""
     manifest = verified_manifest(directory)
     require_listed(manifest, XML, HTML, CHUNKS, EMBEDDINGS)
     listed = manifest.get("procedures", [])
-    procedures = {row["procedure_id"]: row for row in listed}
-    if len(procedures) != len(listed):
+    if len({row["procedure_id"] for row in listed}) != len(listed):
         raise ValueError(f"{MANIFEST} lists a procedure more than once")
-    for procedure in procedures.values():
-        if sha256(directory / PROCEDURES / procedure["file"]) != procedure["sha256"]:
-            raise ValueError(f"{procedure['file']} does not match {MANIFEST}")
-        try:
-            date.fromisoformat(procedure["reviewed_on"])
-        except (KeyError, TypeError, ValueError):
-            raise ValueError(
-                f"{procedure['file']} has no review date in {MANIFEST}"
-            ) from None
     embedding = manifest["embedding"]
     if (embedding["model"], embedding["dimensions"]) != (
         EMBEDDING_DEPLOYMENT,
@@ -159,19 +152,52 @@ def read_corpus(
         raise ValueError(
             f"{CHUNKS} holds {counted}; {MANIFEST} lists {manifest['chunks']}"
         )
-    procedure_chunks = [chunk for chunk in chunks if chunk["source"] == "procedure"]
-    for chunk in procedure_chunks:
-        row = procedures.get(chunk.get("procedure_id", ""))
-        if row is None or (
-            chunk.get("procedure_version"),
-            chunk.get("access_label"),
-        ) != (row["version"], row["access_label"]):
+    for chunk in chunks:
+        if chunk["source"] == "procedure":
+            continue
+        rule = ACCESS_LABEL.get(chunk["source"])
+        if rule is None:
+            raise ValueError(f"no access-label rule for {chunk['source']}")
+        if chunk.get("access_label", rule) != rule:
             raise ValueError(
-                f"{chunk['paragraph_id']} does not match its procedure row"
-                f" in {MANIFEST}"
+                f"{chunk['paragraph_id']} is labelled {chunk['access_label']};"
+                f" the rule is {rule}"
             )
-    if {chunk["procedure_id"] for chunk in procedure_chunks} != procedures.keys():
-        raise ValueError(f"{CHUNKS} does not hold every procedure {MANIFEST} lists")
+    # Every procedure record must be a reviewed file's paragraph, as rendered.
+    folder = directory / PROCEDURES
+    procedures = (
+        read_procedures(
+            folder, {c["paragraph_id"] for c in chunks if c["source"] != "procedure"}
+        )
+        if folder.is_dir()
+        else []
+    )
+    require_reviewed(procedures)
+    rows = {procedure.path.name: procedure.version_row() for procedure in procedures}
+    for row in manifest.get("procedures", []):
+        if rows.get(row.get("file", "")) != row:
+            raise ValueError(f"{row.get('file')} does not match {MANIFEST}")
+    if len(rows) != len(manifest.get("procedures", [])):
+        raise ValueError(f"{PROCEDURES}/ holds files {MANIFEST} does not list")
+    expected = {}
+    for procedure in procedures:
+        paragraphs = procedure.paragraphs(PART)
+        contents = chunk_contents(paragraphs, manifest["content_format_version"])
+        for paragraph, content in zip(paragraphs, contents, strict=True):
+            expected[paragraph.paragraph_id] = {
+                "content": content,
+                "access_label": procedure.record.access_label,
+                "procedure_id": procedure.record.procedure_id,
+                "procedure_version": procedure.record.version,
+            }
+    held = {c["paragraph_id"]: c for c in chunks if c["source"] == "procedure"}
+    if held.keys() != expected.keys():
+        raise ValueError(
+            f"{CHUNKS} does not hold exactly the paragraphs of the listed procedures"
+        )
+    for paragraph_id, fields in expected.items():
+        if {key: held[paragraph_id].get(key) for key in fields} != fields:
+            raise ValueError(f"{paragraph_id} does not match its procedure file")
     vectors = np.load(directory / EMBEDDINGS)
     if (
         vectors.shape != (len(chunks), EMBEDDING_DIMENSIONS)
@@ -233,7 +259,9 @@ def load(
                     {name: chunk[name] for name in METADATA_COLUMNS if name in chunk}
                     | {
                         "snapshot": date.fromisoformat(manifest["snapshot"]),
-                        "access_label": chunk.get("access_label", "public"),
+                        "access_label": chunk["access_label"]
+                        if chunk["source"] == "procedure"
+                        else ACCESS_LABEL[chunk["source"]],
                         "corpus_snapshot": snapshot_id,
                     }
                     for chunk in chunks
