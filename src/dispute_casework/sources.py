@@ -81,6 +81,7 @@ SOURCES = [
 
 def fetch(directory: Path) -> None:
     record: dict[str, dict[str, Any]] = {}
+    directory.mkdir(parents=True, exist_ok=True)
     with httpx.Client(timeout=120, follow_redirects=True) as client:
         for source in SOURCES:
             response = client.get(source.url)
@@ -90,7 +91,6 @@ def fetch(directory: Path) -> None:
                     f"{source.url} answered {response.headers['content-type']}"
                 )
             if source.kept:
-                directory.mkdir(parents=True, exist_ok=True)
                 (directory / source.name).write_bytes(response.content)
             record[source.name] = {
                 "url": str(response.url),
