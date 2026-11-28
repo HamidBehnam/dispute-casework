@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 import sys
 from functools import partial
 from pathlib import Path
@@ -76,6 +77,80 @@ def test_fetch_writes_nothing_when_a_source_answers_with_an_error(
     with pytest.raises(httpx.HTTPStatusError):
         fetch(directory)
     assert not directory.exists()
+
+
+def test_fetch_refuses_a_snapshot_directory_that_holds_a_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = tmp_path / "snapshot"
+    shutil.copytree(SNAPSHOT_DIR, directory)
+    before = {path.name: sha256(path) for path in directory.iterdir()}
+    monkeypatch.setattr(httpx, "Client", partial(httpx.Client, transport=ecfr(200)))
+    with pytest.raises(ValueError, match="already holds a manifest"):
+        fetch(directory)
+    assert {path.name: sha256(path) for path in directory.iterdir()} == before
+
+
+def test_fetch_refuses_a_target_whose_parent_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respond = Mock(side_effect=AssertionError("fetch reached the network"))
+    transport = httpx.MockTransport(respond)
+    monkeypatch.setattr(httpx, "Client", partial(httpx.Client, transport=transport))
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        fetch(tmp_path / "corpus" / "ecfr" / "2023-04-19")
+    assert list(tmp_path.iterdir()) == []
+
+
+# Run with subprocess.run(cwd=...) in another directory, with every request
+# refused by the stub transport.
+ELSEWHERE = """
+import functools, runpy, sys
+from pathlib import Path
+import httpx
+
+def refuse(request):
+    raise AssertionError("reached the network")
+
+httpx.Client = functools.partial(httpx.Client, transport=httpx.MockTransport(refuse))
+command = sys.argv[1]
+if command == "read":
+    from dispute_casework.corpus import read_corpus
+    print(len(read_corpus(Path(sys.argv[2]))[1]))
+else:
+    sys.argv = sys.argv[1:]
+    runpy.run_module(f"dispute_casework.{command}", run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize(
+    "command", [["corpus_build", "fetch"], ["sources"]], ids=["fetch", "sources"]
+)
+def test_a_download_from_another_directory_is_refused_before_any_request(
+    tmp_path: Path, command: list[str]
+) -> None:
+    finished = subprocess.run(
+        [sys.executable, "-c", ELSEWHERE, *command],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert finished.returncode == 1
+    assert "FileNotFoundError" in finished.stderr
+    assert "reached the network" not in finished.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_snapshot_named_by_its_absolute_path_is_read_from_another_directory(
+    tmp_path: Path,
+) -> None:
+    finished = subprocess.run(
+        [sys.executable, "-c", ELSEWHERE, "read", str(DEFAULT_SNAPSHOT_DIR.resolve())],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert (finished.returncode, finished.stdout) == (0, "1862\n")
 
 
 def test_interrupted_embed_leaves_the_snapshot_matching_its_manifest(
