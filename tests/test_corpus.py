@@ -803,12 +803,16 @@ def edit_procedure_file(
     row is made the edited file's own again."""
 
     def apply(manifest: dict[str, Any]) -> None:
+        _, chunks, _ = read_corpus(DEFAULT_SNAPSHOT_DIR)
+        paragraph_ids = {
+            c["paragraph_id"] for c in chunks if c["source"] != "procedure"
+        }
         path = tmp_path / "default" / "procedures" / name
         path.write_text(edit(path.read_text(encoding="utf-8")), encoding="utf-8")
         if record_row:
             (procedure,) = [
                 p
-                for p in read_procedures(path.parent, set(PARAGRAPH_IDS))
+                for p in read_procedures(path.parent, paragraph_ids)
                 if p.path.name == name
             ]
             index = next(
@@ -817,13 +821,6 @@ def edit_procedure_file(
             manifest["procedures"][index] = procedure.version_row()
 
     return apply
-
-
-PARAGRAPH_IDS = [
-    chunk["paragraph_id"]
-    for chunk in read_corpus(DEFAULT_SNAPSHOT_DIR)[1]
-    if chunk["source"] != "procedure"
-]
 
 
 @pytest.mark.usefixtures("database_unreached")
