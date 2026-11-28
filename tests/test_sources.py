@@ -151,26 +151,6 @@ def unreachable(request: httpx.Request) -> httpx.Response:
     raise AssertionError("fetch reached the network")
 
 
-def committed_bytes(failing: str | None = None) -> Any:
-    """Each committed kept source's bytes; the source named failing answers 503."""
-    by_url = {
-        source.url: (SOURCES_DIR / source.name).read_bytes()
-        for source in SOURCES
-        if source.kept
-    }
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        if str(request.url) == failing:
-            return httpx.Response(503)
-        return httpx.Response(
-            200,
-            content=by_url.get(str(request.url), b"%PDF-other"),
-            headers={"content-type": "application/pdf"},
-        )
-
-    return answering(respond)
-
-
 def hashes(directory: Path) -> dict[str, str]:
     return {
         path.name: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -178,14 +158,28 @@ def hashes(directory: Path) -> dict[str, str]:
     }
 
 
-def test_a_failed_download_leaves_the_archive_unchanged(
-    archive: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_failed_download_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = hashes(archive)
-    monkeypatch.setattr(httpx, "Client", committed_bytes(failing=SOURCES[2].url))
+    monkeypatch.setattr(
+        sources,
+        "SOURCES",
+        [Source(f"{name}.pdf", f"https://example.test/{name}.pdf") for name in "abc"],
+    )
+
+    def third_fails(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/c.pdf":
+            return httpx.Response(503)
+        return httpx.Response(
+            200, content=b"%PDF-new", headers={"content-type": "application/pdf"}
+        )
+
+    monkeypatch.setattr(httpx, "Client", answering(third_fails))
+    target = tmp_path / "sources"
+    target.mkdir()
     with pytest.raises(httpx.HTTPStatusError):
-        fetch(archive)
-    assert hashes(archive) == before
+        fetch(target)
+    assert list(target.iterdir()) == []
 
 
 def test_fetch_refuses_bytes_other_than_the_recorded_ones(
