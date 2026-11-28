@@ -221,6 +221,7 @@ def test_the_login_holds_no_corpus_privilege_without_a_role_while_granted_the_lo
 
 
 def test_the_loader_deletes_through_its_policy_and_cannot_truncate(
+    rows: dict[str, set[str]],
     database: DatabaseSettings,
     runner: DatabaseSettings,
     loader_grant: Callable[[], AbstractContextManager[None]],
@@ -240,8 +241,15 @@ def test_the_loader_deletes_through_its_policy_and_cannot_truncate(
         "TRUNCATE": False,
     }
     with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
+        (visible,) = loader.execute(
+            "SELECT count(*) FROM corpus.chunks"
+        ).fetchone() or (0,)
+        deleted = loader.execute("DELETE FROM corpus.chunks").rowcount
+        loader.rollback()
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="chunks"):
             loader.execute("TRUNCATE corpus.chunks")
+    assert visible > 0
+    assert deleted == visible
 
 
 def test_the_login_can_set_exactly_the_roles_dcw_service_holds(
