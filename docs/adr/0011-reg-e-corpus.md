@@ -137,6 +137,11 @@ The ancestry is derived from the ID alone (`corpus.chunk_contents`).
 - **What it changed and cost.** The parser gained the appendices, the successor check and three anchored rules, which the source's own defects made necessary. Ten procedures were written and reviewed.
 - **Why it over the alternative.** The eCFR renderer gives no IDs to Supplement I and repeats Appendix A's ids under every form, so no reader of that file gives one ID per paragraph. Anchored rules turn a later change in the source into an error, not a wrong ID.
 
+### The label rule
+
+- **Why it over another convention.** A CFR paragraph reference means the paragraph with its subordinate paragraphs (Office of the Federal Register, *Document Drafting Handbook*, p. 64: "a whole paragraph, including its subordinate paragraphs"), and the CFPB cites a lead-in with its item at the lead-in, `12 C.F.R. § 1005.11(c)(2)` in the 2022 Bank of America order, ¶77 (`evals/sources/cfpb-bank-of-america-2022-consent-order.pdf`).
+- **Why the step-2 labels stay.** They are the record of ADR 0004's counted run, kept beside the new one; re-labelling them would make that record no longer the record.
+
 ### Content format 2
 
 - **What it does.** A lead-in and its list items each carry the other's text, so either one's chunk holds the lead-in's words and its items' text.
