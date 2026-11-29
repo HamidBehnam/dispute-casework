@@ -1,9 +1,15 @@
 # ADR 0011: The Regulation E corpus, its content format and the versioned load
 
-Status: Accepted. Supersedes 0005 in part, in three places:
+Status: Accepted. Supersedes 0004 and 0005 in part.
+
+In 0004:
+- the "Database image." bullet's `pgvector/pgvector:0.8.7-pg17` (now `0.8.7-pg18`).
+
+In 0005:
+- the "Server." bullet's "PostgreSQL 17 (18 is a decision for the corpus step)" (the server now runs 18.6);
 - the "Who owns the table, who writes, through what." bullet's `TRUNCATE` for `corpus_loader` (the loader now holds `DELETE`);
 - the "Corpus reload" entry (a load no longer truncates and refills the table, and no longer labels every row `public`);
-- the limit "A load of this corpus against Azure takes minutes, one commit per row over the network, and is not atomic" (the tiers now see only the active snapshot, so a load that stops part way changes nothing they read).
+- the finding "The load is not atomic: a load that fails midway leaves the table partly filled", and the limit "A load of this corpus against Azure takes minutes, one commit per row over the network, and is not atomic" (the tiers now see only the active snapshot, so a load that stops part way changes nothing they read).
 
 ## Context
 
