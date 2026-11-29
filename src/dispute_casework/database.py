@@ -38,7 +38,6 @@ CHECKPOINTER_CONNECTION: dict[str, Any] = {
     "row_factory": dict_row,
 }
 CHECKPOINTER_POOL_SIZE = 4
-BANK = "bank_rw"
 BANK_POOL_SIZE = 2
 # corpus.load holds its lock session and a one-connection engine as the same login.
 CORPUS_LOAD_CONNECTIONS = 2
@@ -178,7 +177,7 @@ def bank_pool(
         settings.url.get_secret_value(),
         connection_class=connection_class,
         kwargs=keywords
-        | {"autocommit": True, "row_factory": dict_row, "options": f"-c role={BANK}"},
+        | {"autocommit": True, "row_factory": dict_row, "options": "-c role=bank_rw"},
         reset=reset_role,
         min_size=1,
         max_size=BANK_POOL_SIZE,
