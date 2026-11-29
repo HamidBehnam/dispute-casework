@@ -27,6 +27,7 @@ from dispute_casework import database as pools
 from dispute_casework.database import DatabaseSettings, bank_pool, connect
 
 KEY = secrets.token_urlsafe(32)
+KEYED = {"Authorization": KEY}
 PREPARER = uuid.UUID(int=11)
 APPROVER = uuid.UUID(int=12)
 SEED: dict[str, Any] = json.loads(bank_seed.SEED_FILE.read_text(encoding="utf-8"))
@@ -368,10 +369,6 @@ def operation(token: uuid.UUID, payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def keyed(**headers: str) -> dict[str, str]:
-    return {"Authorization": KEY} | headers
-
-
 @pytest.mark.parametrize(
     "key",
     [None, "", "x" * len(KEY), KEY[:-1]],
@@ -407,7 +404,7 @@ def test_the_key_is_compared_with_compare_digest(
         return real_compare(a, b)
 
     monkeypatch.setattr(secrets, "compare_digest", compare)
-    client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=keyed())
+    client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=KEYED)
     # Compared as a flag, so a failure prints no key.
     compared_the_key = compared == [(KEY.encode(), KEY.encode())]
     assert compared_the_key
@@ -429,7 +426,7 @@ def test_the_bank_does_not_start_on_an_empty_or_short_key(
 
 def test_the_read_routes_answer_from_the_seed(client: TestClient) -> None:
     account = DISPUTE["account_id"]
-    answer = client.get(f"/v1/financial_accounts/{account}", headers=keyed())
+    answer = client.get(f"/v1/financial_accounts/{account}", headers=KEYED)
     holder = next(a for a in SEED["accounts"] if a["account_id"] == account)
     assert answer.status_code == 200
     assert answer.json() == {
@@ -439,7 +436,7 @@ def test_the_read_routes_answer_from_the_seed(client: TestClient) -> None:
         "opened_on": holder["opened_on"],
     }
     statements = client.get(
-        f"/v1/financial_accounts/{account}/statements", headers=keyed()
+        f"/v1/financial_accounts/{account}/statements", headers=KEYED
     ).json()["data"]
     seeded = [s for s in SEED["statements"] if s["account_id"] == account]
     assert [s["token"] for s in statements] == [
@@ -449,13 +446,13 @@ def test_the_read_routes_answer_from_the_seed(client: TestClient) -> None:
     activity = client.get(
         "/v1/account_activity",
         params={"financial_account_token": account},
-        headers=keyed(),
+        headers=KEYED,
     ).json()["data"]
     assert DISPUTE["transaction_id"] in {item["token"] for item in activity}
     assert len(activity) == sum(
         t["account_id"] == account for t in SEED["transactions"]
     )
-    dispute = client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=keyed())
+    dispute = client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=KEYED)
     assert dispute.json()["amounts"] == {"cardholder": {"provisional": 0}}
 
 
@@ -469,7 +466,7 @@ def test_the_read_routes_answer_from_the_seed(client: TestClient) -> None:
     ],
 )
 def test_an_unknown_record_answers_404(client: TestClient, path: str) -> None:
-    answer = client.get(path.format(unknown=uuid.uuid4()), headers=keyed())
+    answer = client.get(path.format(unknown=uuid.uuid4()), headers=KEYED)
     assert answer.status_code == 404
 
 
@@ -478,8 +475,8 @@ def test_a_post_answers_200_and_a_replay_the_same_body(
 ) -> None:
     token = action(superuser, credit(DISPUTE))
     body = operation(token, credit(DISPUTE))
-    first = client.post("/v1/management_operations", json=body, headers=keyed())
-    replay = client.post("/v1/management_operations", json=body, headers=keyed())
+    first = client.post("/v1/management_operations", json=body, headers=KEYED)
+    replay = client.post("/v1/management_operations", json=body, headers=KEYED)
     assert first.status_code == replay.status_code == 200
     assert first.json() == replay.json()
     assert first.json() | {"created": None, "effective_date": None} == {
@@ -493,7 +490,7 @@ def test_a_post_answers_200_and_a_replay_the_same_body(
         "created": None,
         "effective_date": None,
     }
-    dispute = client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=keyed())
+    dispute = client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=KEYED)
     assert dispute.json()["amounts"]["cardholder"]["provisional"] == DISPUTE["amount"]
 
 
@@ -515,7 +512,7 @@ def test_a_post_that_is_not_an_approved_credit_answers_404(
 ) -> None:
     token = action(superuser, credit(DISPUTE), decision)
     body = operation(token, credit(DISPUTE, **changes))
-    answer = client.post("/v1/management_operations", json=body, headers=keyed())
+    answer = client.post("/v1/management_operations", json=body, headers=KEYED)
     assert answer.status_code == 404
 
 
@@ -536,7 +533,7 @@ def test_a_malformed_post_answers_400(
 ) -> None:
     token = action(superuser, credit(DISPUTE))
     body = operation(token, credit(DISPUTE)) | changes
-    answer = client.post("/v1/management_operations", json=body, headers=keyed())
+    answer = client.post("/v1/management_operations", json=body, headers=KEYED)
     assert answer.status_code == 400
 
 
@@ -546,7 +543,7 @@ def test_a_second_credit_on_a_dispute_answers_400(
     first, second = (action(superuser, credit(DISPUTE)) for _ in range(2))
     for token, expected in ((first, 200), (second, 400)):
         body = operation(token, credit(DISPUTE))
-        answer = client.post("/v1/management_operations", json=body, headers=keyed())
+        answer = client.post("/v1/management_operations", json=body, headers=KEYED)
         assert answer.status_code == expected
 
 
@@ -558,14 +555,14 @@ def test_the_key_is_never_logged_or_answered(
     caplog.set_level(logging.DEBUG)
     token = action(superuser, credit(DISPUTE))
     answers = [
-        client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=keyed()),
+        client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=KEYED),
         client.get(
             f"/v2/disputes/{DISPUTE['dispute_id']}", headers={"Authorization": KEY[:-1]}
         ),
         client.post(
             "/v1/management_operations",
             json=operation(token, credit(DISPUTE)),
-            headers=keyed(),
+            headers=KEYED,
         ),
     ]
     assert [answer.status_code for answer in answers] == [200, 401, 200]
