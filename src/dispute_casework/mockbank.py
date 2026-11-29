@@ -1,0 +1,254 @@
+"""The mock bank: an issuer's records served in the shape of Lithic's API, and its
+one write, the provisional credit of an approved action.
+
+Every route requires the key the MCP server holds. The write runs in one
+transaction as bank_rw, whose policies show it only approved actions and let a
+ledger row in only for an approved action with exactly that action's payload,
+so the database refuses any other post whatever this code does.
+"""
+
+import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+import psycopg
+from fastapi import Depends, FastAPI, HTTPException, Request, Security
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyHeader
+from psycopg import AsyncConnection
+from psycopg.rows import DictRow
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from dispute_casework.database import DatabaseSettings, bank_pool
+
+BANK_API_KEY_MIN_LENGTH = 32
+
+ACCOUNT = (
+    "SELECT account_id AS token, kind, holder_name, opened_on"
+    " FROM bank.accounts WHERE account_id = %s"
+)
+STATEMENTS = (
+    "SELECT statement_id AS token, account_id AS financial_account_token,"
+    " period_start AS statement_start_date, period_end AS statement_end_date, sent_on"
+    " FROM bank.statements WHERE account_id = %s ORDER BY period_end DESC"
+)
+ACTIVITY = (
+    "SELECT transaction_id AS token, posted_on AS date, amount, descriptor, channel,"
+    " merchant_country FROM bank.transactions WHERE account_id = %(account)s"
+    " UNION ALL"
+    " SELECT idempotency_key, effective_on, amount, 'PROVISIONAL CREDIT',"
+    " 'management_operation', NULL FROM bank.ledger_entries"
+    " WHERE account_id = %(account)s"
+    " ORDER BY date DESC, token"
+)
+DISPUTE = (
+    "SELECT d.dispute_id AS token, d.account_id AS account_token,"
+    " d.transaction_id AS transaction_token, d.amount, d.notice_received_on,"
+    " coalesce(sum(l.amount), 0) AS provisional"
+    " FROM bank.disputes d LEFT JOIN bank.ledger_entries l USING (dispute_id)"
+    " WHERE d.dispute_id = %s GROUP BY d.dispute_id"
+)
+APPROVED_DISPUTE = (
+    "SELECT payload->>'dispute_id' AS dispute_id FROM app.actions WHERE action_id = %s"
+)
+ENTRY_COLUMNS = (
+    "idempotency_key AS token, account_id AS financial_account_token,"
+    " dispute_id AS dispute_token, event_type, amount, effective_on AS effective_date,"
+    " created_at AS created"
+)
+POST = (
+    "INSERT INTO bank.ledger_entries"
+    " (idempotency_key, account_id, dispute_id, event_type, amount)"
+    " VALUES (%(token)s, %(account)s, %(dispute)s, 'PROVISIONAL_CREDIT', %(amount)s)"
+    f" ON CONFLICT (idempotency_key) DO NOTHING RETURNING {ENTRY_COLUMNS}"
+)
+POSTED = f"SELECT {ENTRY_COLUMNS} FROM bank.ledger_entries WHERE idempotency_key = %s"
+
+
+class BankSettings(BaseSettings):
+    """BANK_API_KEY, the key the MCP server sends, from the environment."""
+
+    model_config = SettingsConfigDict(frozen=True, hide_input_in_errors=True)
+
+    bank_api_key: SecretStr = Field(min_length=BANK_API_KEY_MIN_LENGTH)
+
+
+class Account(BaseModel):
+    token: UUID
+    kind: str
+    holder_name: str
+    opened_on: date
+
+
+class Statement(BaseModel):
+    token: UUID
+    financial_account_token: UUID
+    statement_start_date: date
+    statement_end_date: date
+    sent_on: date
+
+
+class Activity(BaseModel):
+    token: UUID
+    date: date
+    amount: int
+    descriptor: str
+    channel: str
+    merchant_country: str | None
+
+
+class CardholderAmounts(BaseModel):
+    provisional: int
+
+
+class DisputeAmounts(BaseModel):
+    cardholder: CardholderAmounts
+
+
+class Dispute(BaseModel):
+    token: UUID
+    account_token: UUID
+    transaction_token: UUID
+    amount: int
+    notice_received_on: date
+    amounts: DisputeAmounts
+
+
+class StatementList(BaseModel):
+    data: list[Statement]
+
+
+class ActivityList(BaseModel):
+    data: list[Activity]
+
+
+class ManagementOperationRequest(BaseModel):
+    """Lithic's request, less effective_date: the bank sets the posting date."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: UUID
+    category: Literal["MANAGEMENT_DISPUTE"]
+    event_type: Literal["PROVISIONAL_CREDIT"]
+    direction: Literal["CREDIT"]
+    financial_account_token: UUID
+    amount: int = Field(ge=1)
+
+
+class ManagementOperation(BaseModel):
+    token: UUID
+    category: Literal["MANAGEMENT_DISPUTE"] = "MANAGEMENT_DISPUTE"
+    event_type: str
+    direction: Literal["CREDIT"] = "CREDIT"
+    financial_account_token: UUID
+    dispute_token: UUID
+    amount: int
+    effective_date: date
+    created: datetime
+
+
+Connection = AsyncConnection[DictRow]
+
+
+def create_app() -> FastAPI:
+    expected = BankSettings().bank_api_key.get_secret_value().encode()
+    pool = bank_pool(DatabaseSettings())
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with pool:
+            yield
+
+    def require_key(
+        key: Annotated[str, Security(APIKeyHeader(name="Authorization"))],
+    ) -> None:
+        if not secrets.compare_digest(key.encode(), expected):
+            raise HTTPException(status_code=401, headers={"WWW-Authenticate": "APIKey"})
+
+    async def connection() -> AsyncIterator[Connection]:
+        async with pool.connection() as connection, connection.transaction():
+            yield connection
+
+    Database = Annotated[Connection, Depends(connection)]
+
+    async def one(database: Connection, query: str, *parameters: Any) -> DictRow:
+        row = await (await database.execute(query, parameters)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404)
+        return row
+
+    app = FastAPI(
+        dependencies=[Depends(require_key)], openapi_url=None, lifespan=lifespan
+    )
+
+    # Lithic answers a malformed request with 400.
+    @app.exception_handler(RequestValidationError)
+    async def bad_request(
+        request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": error.errors()})
+
+    @app.get("/v1/financial_accounts/{financial_account_token}")
+    async def account(financial_account_token: UUID, database: Database) -> Account:
+        return Account.model_validate(
+            await one(database, ACCOUNT, financial_account_token)
+        )
+
+    @app.get("/v1/financial_accounts/{financial_account_token}/statements")
+    async def statements(
+        financial_account_token: UUID, database: Database
+    ) -> StatementList:
+        await one(database, ACCOUNT, financial_account_token)
+        rows = await (
+            await database.execute(STATEMENTS, (financial_account_token,))
+        ).fetchall()
+        return StatementList(data=[Statement.model_validate(row) for row in rows])
+
+    @app.get("/v1/account_activity")
+    async def account_activity(
+        financial_account_token: UUID, database: Database
+    ) -> ActivityList:
+        await one(database, ACCOUNT, financial_account_token)
+        cursor = await database.execute(ACTIVITY, {"account": financial_account_token})
+        rows = await cursor.fetchall()
+        return ActivityList(data=[Activity.model_validate(row) for row in rows])
+
+    @app.get("/v2/disputes/{dispute_token}")
+    async def dispute(dispute_token: UUID, database: Database) -> Dispute:
+        row = await one(database, DISPUTE, dispute_token)
+        provisional = {"cardholder": {"provisional": row.pop("provisional")}}
+        return Dispute.model_validate(row | {"amounts": provisional})
+
+    @app.post("/v1/management_operations")
+    async def post_management_operation(
+        operation: ManagementOperationRequest, database: Database
+    ) -> ManagementOperation:
+        approved = await one(database, APPROVED_DISPUTE, operation.token)
+        try:
+            cursor = await database.execute(
+                POST,
+                {
+                    "token": operation.token,
+                    "account": operation.financial_account_token,
+                    "dispute": approved["dispute_id"],
+                    "amount": operation.amount,
+                },
+            )
+        except psycopg.errors.InsufficientPrivilege as refused:
+            # The ledger's policy: the post is not the approved action's payload.
+            raise HTTPException(status_code=404) from refused
+        except psycopg.errors.IntegrityError as refused:
+            raise HTTPException(
+                status_code=400,
+                detail="refused by the bank's records: one provisional credit per"
+                " dispute, on the dispute's own account",
+            ) from refused
+        entry = await cursor.fetchone() or await one(database, POSTED, operation.token)
+        return ManagementOperation.model_validate(entry)
+
+    return app
