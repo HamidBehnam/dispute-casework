@@ -1,0 +1,2284 @@
+{
+  "accounts": [
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "holder_name": "Cynthia Hines",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "holder_name": "William Hudson",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "holder_name": "Gregory Rivera",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "holder_name": "Jamie Medina",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "holder_name": "Shannon Lloyd",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "holder_name": "Christopher Young",
+      "kind": "checking",
+      "opened_on": "2026-09-01"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "holder_name": "Michelle Martin",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "holder_name": "Brian Hill",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "holder_name": "Brian Harvey",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "holder_name": "Dr. Heather Richards",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "holder_name": "Tiffany Watson",
+      "kind": "credit_card",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "holder_name": "Michelle Sims",
+      "kind": "checking",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "holder_name": "Michael Michael",
+      "kind": "credit_card",
+      "opened_on": "2026-01-05"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "holder_name": "Lisa Chavez",
+      "kind": "credit_card",
+      "opened_on": "2026-01-05"
+    }
+  ],
+  "disputes": [
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": 16436,
+      "dispute_id": "12d694db-db2c-41e5-908e-aefd200d4bdc",
+      "notice_received_on": "2026-04-20",
+      "scenario": "pos_debit",
+      "transaction_id": "1901593d-2377-4452-be4b-387972795de0"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": 59229,
+      "dispute_id": "19816231-c642-4350-b1a8-81db9a9d4165",
+      "notice_received_on": "2026-05-20",
+      "scenario": "atm",
+      "transaction_id": "782b4b22-b073-4902-91e7-ee2ad7d22933"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": 67357,
+      "dispute_id": "f80df47e-c04c-492e-8798-b263a4df36b9",
+      "notice_received_on": "2026-06-15",
+      "scenario": "ach",
+      "transaction_id": "bdd0fada-55eb-46e1-8f17-c18d17f0add9"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": 58189,
+      "dispute_id": "5c3d58fa-f72b-424a-a608-3b2346057943",
+      "notice_received_on": "2026-08-14",
+      "scenario": "foreign_initiated",
+      "transaction_id": "351461d2-b30b-4102-ab5c-a8b6fae66066"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": 80080,
+      "dispute_id": "8dfd52b6-aebe-4778-86cb-85975144fb9c",
+      "notice_received_on": "2026-08-25",
+      "scenario": "puerto_rico",
+      "transaction_id": "acb03e7b-e2ed-4d27-9c56-5f1ec7037d9d"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": 76765,
+      "dispute_id": "091eeacf-0ab1-42da-8666-796bf867623e",
+      "notice_received_on": "2026-09-21",
+      "scenario": "new_account",
+      "transaction_id": "beea1373-f78d-40c5-b1f6-2e25b8354385"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": 41162,
+      "dispute_id": "058ddac2-f2a4-4049-b42f-8c9ffdec01b3",
+      "notice_received_on": "2026-04-30",
+      "scenario": "notice_on_day_60",
+      "transaction_id": "19cdb6d3-38a8-44fa-ab3c-e7742e4990c9"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": 71807,
+      "dispute_id": "5b88271b-1287-4871-aa29-b61189a3112c",
+      "notice_received_on": "2026-05-01",
+      "scenario": "notice_on_day_61",
+      "transaction_id": "afe5ab1b-43c8-4b79-b75d-512f4a429af5"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": 54123,
+      "dispute_id": "ecbb6f50-fe54-4f9a-bc17-0c2ee98de34f",
+      "notice_received_on": "2026-06-29",
+      "scenario": "saturday_holiday",
+      "transaction_id": "9390b6d1-06c4-456f-8bd5-3141380b50a7"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": 23106,
+      "dispute_id": "21f37863-c513-4236-b9d7-aa6dbe50c29f",
+      "notice_received_on": "2026-12-21",
+      "scenario": "year_boundary",
+      "transaction_id": "dbc430f4-db4e-4a93-873d-1c57de235dc2"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "amount": 87378,
+      "dispute_id": "beb04deb-5a86-4692-96e4-a8490b22fb64",
+      "notice_received_on": "2026-11-02",
+      "scenario": "billing_error",
+      "transaction_id": "982cd628-e8e1-40b2-8a78-9b8b473c3a39"
+    }
+  ],
+  "source": "faker 40.63.0, locale en_US, seed 909, Python 3.13",
+  "statements": [
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "ac6e80a8-6009-4d0c-bdc9-763f4a09e155"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "7ceaaf84-839f-4007-a83a-148dfe18448a"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "6c9bcb44-9eb7-46ef-b6c8-d4803cad122c"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "8e66ee06-f13f-4597-ba1c-7420cd182132"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "bc9c8b43-9c40-4fab-abd2-2e87106f0df6"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "2338c493-3bff-4d57-98ec-893363aa3127"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "a77e9465-8704-44dd-a5a7-8894c8c2b2b2"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "00ec9f49-f1f4-4001-912b-75470b9225fd"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "a150213c-5dcb-4f53-9ab7-d1f5940c7d96"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "b4653186-e7f3-4774-8cd0-71ab21b25571"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "1cfb0812-3112-4703-b71c-7185445af97c"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "0b0ea4d6-22f6-4b29-b7e0-3edaad57066d"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "68908934-9250-4810-8b02-ba5125133db9"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "961b3123-5f78-43bc-8280-15800f15bfc1"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "a47adb12-ffe9-4e24-b70a-3c1fc626af59"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "1d588e6a-c9d0-4a97-abbc-329dd7c0146d"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "43c81a38-93e0-4e86-bf1f-116f773e884d"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "45abe713-d8bb-4261-8704-684dba82c75e"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "15c61d04-d68a-417c-89b2-575e347b4cdf"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "45bb9136-e0af-406b-b5c8-fda7436f88d6"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "55d11558-7b3e-47e8-ac11-2103470c5bf8"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "7e9ec04a-cdd8-4526-9669-05925d83bd1a"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "9c99a514-4a21-44e6-b59e-aea812f6e5fe"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "be65f8f5-98e5-46ff-984f-5eec018c9b73"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "5add1e4d-14bb-4685-b84a-9012c73a7887"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "944a2969-ad7c-4c04-b466-07f3279befbc"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "bea07508-99fe-4706-a06b-b393516e6f2b"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "e22980ef-03dd-41dc-9e5f-6fea6d65c212"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "7bcb6d34-0239-46b6-a3a4-e3479f2f172f"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "7a1276d0-5713-4b4e-bd12-e51296aa12df"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "25129610-593a-4cf5-aa35-6757ae8a142c"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "956d733e-d602-43f6-a210-7184f6b858b1"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "ab92c09b-b934-41e4-9b05-ebfaa4cab249"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "8e5ab7b8-b9fd-442b-81d6-33bde9084dc1"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "b2185a15-c908-4a5c-92e7-8b09402ffbb8"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "43b3b30c-3393-441c-bde5-49261eaf9f27"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "4745f2e5-00b2-42d8-80c3-82a38fa771b0"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "3bccae02-59e7-425c-8d39-3bea454c8ffa"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "044b677f-5e63-40b8-9697-6fd993c497cd"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "d7955f94-6f2b-49f2-af71-2b463e405851"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "9cae6851-e098-4215-9186-5351c2940abc"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "ab291c72-e705-4b3e-9948-9703733a0a97"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "6b0cbdaf-bc59-40fe-8ed9-0ea63623dff9"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "5bbeb114-1ebe-4269-b023-fd36aa1bc673"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "9ac17374-6d95-4216-9c3d-f909cec6cc9c"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "7761dbc1-9dc5-49d3-b26d-c482bdd936d6"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "220296fe-be03-4f17-877a-4ebffdc8de55"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "972954d6-1b87-4b53-b34c-62dcdac13c42"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "a3a909bc-457a-4acb-a124-bce61fc82baa"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "9f51728d-c817-4072-97d3-7a1116d7ab8b"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "f45c818d-516d-4b42-b3e1-2fa12ab1a6c4"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "3853a7a8-dfbd-4129-a382-feeb68f75706"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "e12ac2e6-e622-4b20-b73c-f5f4dfbc185e"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "1aabb876-0b42-49dc-95dd-6b7a4fbbe14a"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "c75d075d-55b7-4e77-a465-1081006a6057"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "e1a22f5f-f0c6-4bc0-9aa4-c39d62cb9305"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "70bb3eab-983b-4f79-91e3-0795ea72703e"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "a72f774d-9419-4d65-8bdd-9d1ec8ea5ee2"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "b9c53bb8-042b-4548-bc5e-7c15a86b2a8a"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "461f52ad-8b1e-4d47-bf52-d22f00a11117"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "f055388b-b734-4574-a54c-6db8c9cb5ae1"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "d3acaf65-21c0-477c-9282-e72bf1e213d5"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "a1ca8cf1-2ddd-4c6b-87ba-b7065ff8b5fd"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "7659de5d-ebab-4b68-aacb-058ab0b47177"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "240c75e0-52f9-43c3-896b-0ada0c7d37f2"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "50354b62-be9e-4349-8878-f8deb0037655"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "d6c73606-99c4-48c9-9952-f355bf07f56d"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "e6881b48-db30-4801-b701-8c8489193249"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "178dbab8-ae44-41f0-9c67-b189c5aa15ac"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "f5168aee-fc1c-479b-abad-7a0f1a13d147"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "4ea10a0c-da20-48c5-811c-8ab5193c718f"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "57cf94df-e30f-4895-83b1-c804fb3305ec"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "b43a6970-4341-4b0a-986c-b671b86b1dc3"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "2a42b3eb-9a28-4802-ad97-107ce3587965"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "7bd72810-3dde-4e34-99c8-cd3a880a94dc"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "37f77f7e-2704-447b-9a23-f24b8645c635"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "528a8143-0ee4-451a-9290-81b50f1e5e84"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "24d6e8b7-8ed9-49e5-9192-8f6917b2074e"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "8cf5390e-a000-4ad1-b3cf-aeedda0e950b"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "4f4ba555-d0f8-4835-a97d-78bb0c5c6df4"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "a368cb49-ec6b-443c-9d29-8cefd7fef263"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "11088f67-0793-4e66-90fa-f4219606d4cc"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "c1f859cb-6948-40a6-bcd1-1c7b432222f7"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "f4b2e959-7701-4fed-bb0d-d84c3b96167f"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "43a9da2e-3f1a-4df9-8b9a-ed04dffd01d1"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "74678dd5-d1c8-48cb-a864-d50c8bfdcdae"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "04c467f5-e56a-4b7b-94cf-437163186164"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "762dcab1-7241-46fa-92e0-7d9a79a31338"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "1f89de59-a235-4c33-8c38-eb80d7f315b4"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "944dd5de-6dd3-45b1-b099-50e9d837ea88"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "db430015-2c7f-417d-8a56-051c4a9ab518"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "66d8614f-a306-4a24-9d55-d58deaae9816"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "56401284-e495-466f-bc49-35176a6b38ac"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "e5c481dc-7c06-4eb9-a4bf-7f83c772357e"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "8e7be4d3-5a80-4d04-9de0-2ba7dd79ff33"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "9f550eaa-e6c2-4feb-920c-8cb33ee33d8b"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "a5b8b4b0-a373-409b-98f1-efb702fe5917"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "4145f9de-fedf-40c2-a870-ac5a611b09ff"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "62cacede-a92d-46aa-b511-1dc06fc25906"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "8ce0011d-8855-4523-8c00-839bddd0f4bc"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "d51fb119-f4de-4c12-bc02-0ac1155fcfca"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "ed347cba-f281-4ba6-aa62-f6b4db942578"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "c77bba29-08aa-4d38-b3f1-d5bc67717fc4"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "8a92e2d9-83be-4af5-8100-c27eeed79e1c"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "0a956b11-0c33-4187-8fba-1217a4adea10"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "5f262188-fd5f-45b4-96f7-18fdfe6a7d26"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "cbf640e2-cdea-4b00-911d-6a237b5f8e3c"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "bce6e008-1fbe-4b49-b995-cbc0d8e855c0"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "676852b5-610f-4bc9-85dd-690ee0fde03f"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "eb7cb001-0f71-45cc-9029-57de8b2b3428"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "66e49f03-95ea-4de2-9dbe-1894991fca7a"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "a389c2b4-c27e-40d5-a8fd-848b987929c2"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "09655b5c-288b-4ede-a6d4-3bda7b3ce39a"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "c2abb21a-5435-451c-940e-97eac0bd4575"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "33c088d3-0066-490c-9bdc-4b8fc57b75ea"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "603d8fee-bbee-42ef-afe4-4555324e9fd2"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "5c519d80-05fa-4fb0-98b3-df40057b55d2"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "377b93f1-d73f-4ece-875a-5061fcc0ab59"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "7b66389e-b477-4544-acb4-3a053c92f7b9"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "671ab1e6-9f7a-480d-88f9-81c8987c72a2"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "774e9826-b469-4021-bd49-44d4e249646e"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "fa7c8ef9-0ea0-4877-9646-67c8f0105977"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "74cdb33f-b25a-45a9-829f-7e41bbaa6e1b"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "8b625792-b462-453c-9a57-11593239ad80"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "24d14b6e-a677-4eb1-a717-f3e8c02157af"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "765d5506-8311-4108-a2bd-4a87f1a98e1e"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "5e22d249-fe0c-4c27-9f13-1fcb5157c949"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "727e8c03-e0fc-4660-be31-27c2395144eb"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "76c7d013-79f2-483b-a5df-3d791d9136a7"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "9aeba250-e99f-431c-bbff-43147c071dac"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "d1481cad-5739-4547-8854-89f2594cbedf"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "8eb82644-6b12-4c59-a980-6a5158e2688f"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "cb3b95da-83c8-4ad1-b464-2021a1f2e087"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "c649e7d6-9302-4f97-9f72-949972c862e9"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "877932ba-c03e-4f7a-b822-af0b49a7f483"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "932c0e44-1434-4e6f-836e-be493240b0a7"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "42f42244-a71c-4ff5-a65d-4891f090884e"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "9d2a5bd4-f1ff-4478-968e-60cb847f8905"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "d1f6b746-864c-411a-bfec-67e51979a76b"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "2d174326-ebd3-4612-b70c-ba500974e22c"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "f6a74067-38a0-405e-a822-2160bc5f5c68"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "faa8e2bd-5ad4-43dc-91c7-1c55eeed4a8e"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "808becf1-cbe7-4806-b99f-02a58c2c0a14"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "34c055c9-f8ab-4e5d-8258-f5627fada65d"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "60d3d94f-f3bd-4db8-89f3-f7e9769774e1"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "e7757876-09ff-449f-915d-550c9e29047e"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "90ee429f-72c2-4abb-a7b0-7dccb7ebd8ff"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "72b76829-7143-4ac1-a539-49fdc87b5dc9"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-01-31",
+      "period_start": "2026-01-05",
+      "sent_on": "2026-02-01",
+      "statement_id": "a33c474e-51d0-47fa-98d8-d0428b2a3bec"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-02-28",
+      "period_start": "2026-02-01",
+      "sent_on": "2026-03-01",
+      "statement_id": "2b81807a-70d4-4947-98b0-18f69ab75c99"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-03-31",
+      "period_start": "2026-03-01",
+      "sent_on": "2026-04-01",
+      "statement_id": "8980ac7f-250c-4342-9c66-2e4030304c59"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-04-30",
+      "period_start": "2026-04-01",
+      "sent_on": "2026-05-01",
+      "statement_id": "167875ab-fff4-4df5-9727-5268ef882f84"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-05-31",
+      "period_start": "2026-05-01",
+      "sent_on": "2026-06-01",
+      "statement_id": "8267dfd7-38c8-420b-94dc-303f7f799367"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-06-30",
+      "period_start": "2026-06-01",
+      "sent_on": "2026-07-01",
+      "statement_id": "1b5324c2-40fd-47c7-b11a-a20224148a7b"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-07-31",
+      "period_start": "2026-07-01",
+      "sent_on": "2026-08-01",
+      "statement_id": "4d224583-0568-47ef-bc9e-1320c9ea3fa9"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-08-31",
+      "period_start": "2026-08-01",
+      "sent_on": "2026-09-01",
+      "statement_id": "90b6f45e-cb96-4817-9b76-3dbc6f5b00dc"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-09-30",
+      "period_start": "2026-09-01",
+      "sent_on": "2026-10-01",
+      "statement_id": "b179ace4-b4a4-4869-8fbd-b1291a467454"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-10-31",
+      "period_start": "2026-10-01",
+      "sent_on": "2026-11-01",
+      "statement_id": "048c1f90-8320-4a89-9c51-009a85ea056c"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-11-30",
+      "period_start": "2026-11-01",
+      "sent_on": "2026-12-01",
+      "statement_id": "e14b624d-6c43-4cb5-af0b-ee488b66d5b5"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "period_end": "2026-12-31",
+      "period_start": "2026-12-01",
+      "sent_on": "2027-01-01",
+      "statement_id": "e59730a5-c5e1-48e2-8d63-b4aa8046afcf"
+    }
+  ],
+  "transactions": [
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": 252867,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "43772ae4-d87c-4b54-8a0d-72ac7aa194c5"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": -8146,
+      "channel": "card",
+      "descriptor": "VARGAS, HARRIS AND PATRICK",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-23",
+      "transaction_id": "029d23f0-2241-4c6a-a104-4c4eb79852f5"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": -7072,
+      "channel": "card",
+      "descriptor": "KING, HARTMAN AND SMITH",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "02cbadba-6511-4af3-8adb-1d4292dd4c02"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": -9389,
+      "channel": "card",
+      "descriptor": "KING, SIMMONS AND SELLERS",
+      "merchant_country": "USA",
+      "posted_on": "2026-04-15",
+      "transaction_id": "544d658b-7cc4-498e-99cb-91a7962b63bc"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": -5569,
+      "channel": "card",
+      "descriptor": "TRAN, DAVIS AND BROWN",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-09",
+      "transaction_id": "629a483f-6828-48e7-85e1-b6d2fbdccc27"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": -7930,
+      "channel": "card",
+      "descriptor": "JOHNS-FARMER",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-03",
+      "transaction_id": "086c6f63-d878-408e-8f48-f0813466b100"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": -7763,
+      "channel": "card",
+      "descriptor": "HERNANDEZ INC",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-18",
+      "transaction_id": "dcd63cc5-589d-4f47-94e3-ea8478117d22"
+    },
+    {
+      "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
+      "amount": -16436,
+      "channel": "card",
+      "descriptor": "RAMOS, KIM AND ORTIZ",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-10",
+      "transaction_id": "1901593d-2377-4452-be4b-387972795de0"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": 314145,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "a72bc1e5-8c4f-46df-ae71-fa9c24fd5bb5"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": -5771,
+      "channel": "card",
+      "descriptor": "JOHNSTON-KELLY",
+      "merchant_country": "USA",
+      "posted_on": "2026-02-26",
+      "transaction_id": "8ceeb7d2-c4bf-4e97-be4a-4cb105822ce9"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": -12723,
+      "channel": "card",
+      "descriptor": "STONE, WASHINGTON AND MEYERS",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-05",
+      "transaction_id": "f22572bf-ca65-46bb-a0d9-7dcedd44bd5a"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": -5320,
+      "channel": "card",
+      "descriptor": "SCHMIDT INC",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-06",
+      "transaction_id": "1dbb9119-8354-441b-89d0-4aff9588b92c"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": -16230,
+      "channel": "card",
+      "descriptor": "SANCHEZ-SMITH",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-11",
+      "transaction_id": "751c75f5-e9e2-4c19-ac3e-06c4dede07b6"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": -14994,
+      "channel": "card",
+      "descriptor": "DANIEL-CHERRY",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-14",
+      "transaction_id": "0ab8cdc2-1760-412f-9376-7f6644264358"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": -18812,
+      "channel": "card",
+      "descriptor": "GRAVES-KING",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-24",
+      "transaction_id": "21412726-3f41-4a93-808f-ec68a41c407d"
+    },
+    {
+      "account_id": "b89668d9-a639-40e4-8639-5e0ca271d9d3",
+      "amount": -59229,
+      "channel": "atm",
+      "descriptor": "MARTIN, CHAPMAN AND WALKER",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-12",
+      "transaction_id": "782b4b22-b073-4902-91e7-ee2ad7d22933"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": 185581,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "60f30eea-ea41-44d3-a91b-684977b8b0e5"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": -4730,
+      "channel": "card",
+      "descriptor": "MYERS, BENDER AND FREEMAN",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-12",
+      "transaction_id": "edc0460c-ebfe-426f-a39e-160a77399673"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": -9480,
+      "channel": "card",
+      "descriptor": "TURNER, COPELAND AND JENSEN",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-28",
+      "transaction_id": "f345e18c-2261-4400-9f72-b4b534565140"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": -15778,
+      "channel": "card",
+      "descriptor": "FLOWERS, MORRISON AND ACOSTA",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-03",
+      "transaction_id": "fe238003-b0a3-4f58-b8b6-857a8d23148e"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": -1975,
+      "channel": "card",
+      "descriptor": "SMITH, WHITE AND JONES",
+      "merchant_country": "USA",
+      "posted_on": "2026-11-18",
+      "transaction_id": "55277041-d419-44f7-ad73-139e3a48eb17"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": -2602,
+      "channel": "card",
+      "descriptor": "MELTON GROUP",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-19",
+      "transaction_id": "489b37f3-0bd7-40e2-82e8-f58b8c86178a"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": -6221,
+      "channel": "card",
+      "descriptor": "BARBER-RICHARDSON",
+      "merchant_country": "USA",
+      "posted_on": "2026-02-21",
+      "transaction_id": "e2088e02-f5f8-42dc-9cf3-5a5dd0813aff"
+    },
+    {
+      "account_id": "6e2f43fe-2b0d-47d7-853b-f112037c5ea2",
+      "amount": -67357,
+      "channel": "ach",
+      "descriptor": "WATKINS LTD",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-03",
+      "transaction_id": "bdd0fada-55eb-46e1-8f17-c18d17f0add9"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": 240837,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "07441e22-bd8a-4574-9e38-cfc15a5e520a"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": -1158,
+      "channel": "card",
+      "descriptor": "PARKS-GONZALES",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-10",
+      "transaction_id": "9ce3647e-3458-4e17-ba43-02da554c4548"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": -1873,
+      "channel": "card",
+      "descriptor": "WARREN LTD",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-01",
+      "transaction_id": "3c993bc4-b457-4f97-ba31-deb406c57983"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": -3272,
+      "channel": "card",
+      "descriptor": "TRUJILLO-BRAUN",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-23",
+      "transaction_id": "d9c630fb-8b87-4f67-b502-f5a1dedb7d8a"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": -17850,
+      "channel": "card",
+      "descriptor": "TAYLOR, EVANS AND HARDING",
+      "merchant_country": "USA",
+      "posted_on": "2026-08-25",
+      "transaction_id": "3fd07249-1eca-4418-85e0-030528b4cf74"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": -2963,
+      "channel": "card",
+      "descriptor": "GRAY INC",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-16",
+      "transaction_id": "25502444-65f3-424d-9df4-4175c7e1d6bc"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": -19240,
+      "channel": "card",
+      "descriptor": "VALENTINE, HENSLEY AND IBARRA",
+      "merchant_country": "USA",
+      "posted_on": "2026-11-08",
+      "transaction_id": "83ed19b3-5131-4029-b89b-e5b1cde60d3b"
+    },
+    {
+      "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
+      "amount": -58189,
+      "channel": "card",
+      "descriptor": "HOWELL-BARRERA",
+      "merchant_country": "MEX",
+      "posted_on": "2026-08-05",
+      "transaction_id": "351461d2-b30b-4102-ab5c-a8b6fae66066"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": 159275,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "4b745662-d24e-44f0-8bab-9629cf4a9fa5"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": -19979,
+      "channel": "card",
+      "descriptor": "KING LTD",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-19",
+      "transaction_id": "98c811e1-0051-4167-aade-1d7bfba5f0fc"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": -17163,
+      "channel": "card",
+      "descriptor": "GRIFFIN, MOORE AND ENGLISH",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-28",
+      "transaction_id": "5f66b87b-a777-42e1-a3a9-2ac5743dd42b"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": -1078,
+      "channel": "card",
+      "descriptor": "BOYD LLC",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-24",
+      "transaction_id": "bd96f01f-5603-4bf6-a9db-f3ead6163dec"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": -11824,
+      "channel": "card",
+      "descriptor": "TAYLOR-HOWARD",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-17",
+      "transaction_id": "462a5291-a507-456a-bb30-ed1c0313e81a"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": -17381,
+      "channel": "card",
+      "descriptor": "KNIGHT-HAMMOND",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-07",
+      "transaction_id": "5a182ace-a8f5-4de7-a80c-560809161bca"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": -17188,
+      "channel": "card",
+      "descriptor": "MARQUEZ-HARRINGTON",
+      "merchant_country": "USA",
+      "posted_on": "2026-10-13",
+      "transaction_id": "585fc36f-fa3d-48c6-be2a-264c1804176b"
+    },
+    {
+      "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
+      "amount": -80080,
+      "channel": "card",
+      "descriptor": "LANE INC",
+      "merchant_country": "PRI",
+      "posted_on": "2026-08-18",
+      "transaction_id": "acb03e7b-e2ed-4d27-9c56-5f1ec7037d9d"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": 271763,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-01",
+      "transaction_id": "46f44e14-8b41-4680-94a8-bb28de19c4bf"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": -1597,
+      "channel": "card",
+      "descriptor": "RUIZ, CONRAD AND CHAVEZ",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-19",
+      "transaction_id": "ff6397e5-5c61-444c-af2d-6a56e2850cf9"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": -7723,
+      "channel": "card",
+      "descriptor": "SCHROEDER-MARTINEZ",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-04",
+      "transaction_id": "26acfc6a-4548-4b6e-896e-f13c5bd2852d"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": -11555,
+      "channel": "card",
+      "descriptor": "TORRES-HERNANDEZ",
+      "merchant_country": "USA",
+      "posted_on": "2026-11-30",
+      "transaction_id": "40cb52e1-16d7-4dbb-8d4e-21b6f0b7bc14"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": -9065,
+      "channel": "card",
+      "descriptor": "GATES, MARSHALL AND COLEMAN",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-20",
+      "transaction_id": "3bcee55e-773e-4870-9589-c07784df9acf"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": -15982,
+      "channel": "card",
+      "descriptor": "GARCIA, LOPEZ AND PETERSEN",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-08",
+      "transaction_id": "23bada70-c436-45df-8989-4dc620cc61d6"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": -18363,
+      "channel": "card",
+      "descriptor": "WILLIAMS-FOWLER",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-22",
+      "transaction_id": "698b8ae0-5ff0-4296-a0d7-2e2a0685b7c1"
+    },
+    {
+      "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
+      "amount": -76765,
+      "channel": "card",
+      "descriptor": "THOMAS-GILLESPIE",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-15",
+      "transaction_id": "beea1373-f78d-40c5-b1f6-2e25b8354385"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": 305064,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "2db82f2b-0a1d-49ae-830d-acde9ad61eaf"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": -4863,
+      "channel": "card",
+      "descriptor": "GARDNER, BENJAMIN AND LIVINGSTON",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-02",
+      "transaction_id": "ee30ed85-3ee5-4f88-a7b4-d4585d013e41"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": -18329,
+      "channel": "card",
+      "descriptor": "WOOD-SCHMIDT",
+      "merchant_country": "USA",
+      "posted_on": "2026-02-25",
+      "transaction_id": "47151b47-d62d-413d-babe-7a6e97fc0a1c"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": -17674,
+      "channel": "card",
+      "descriptor": "ESPINOZA, MORRIS AND ARNOLD",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-15",
+      "transaction_id": "01c4fff9-b8e1-4c30-b9d3-96049befe3f4"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": -14610,
+      "channel": "card",
+      "descriptor": "HOPKINS-OBRIEN",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-17",
+      "transaction_id": "f78694ae-b544-4dc0-a317-1cc49a86c86e"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": -8299,
+      "channel": "card",
+      "descriptor": "ALEXANDER AND SONS",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-09",
+      "transaction_id": "8356aa86-365b-4aef-aa23-2da155317a71"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": -19126,
+      "channel": "card",
+      "descriptor": "ANDERSON, COOK AND REED",
+      "merchant_country": "USA",
+      "posted_on": "2026-04-22",
+      "transaction_id": "2a9358ee-d965-4d68-8feb-a03962a70876"
+    },
+    {
+      "account_id": "92843dd9-6ad4-403f-b44e-51556e6effc3",
+      "amount": -41162,
+      "channel": "card",
+      "descriptor": "SCOTT-IBARRA",
+      "merchant_country": "USA",
+      "posted_on": "2026-02-10",
+      "transaction_id": "19cdb6d3-38a8-44fa-ab3c-e7742e4990c9"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": 335059,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "e35c8e1b-cc05-46c9-8fad-2e9723929929"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": -10186,
+      "channel": "card",
+      "descriptor": "CHOI, RICH AND OBRIEN",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-06",
+      "transaction_id": "ac2e8739-9b75-4c83-88b7-bcc6633a9539"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": -9381,
+      "channel": "card",
+      "descriptor": "HARRINGTON GROUP",
+      "merchant_country": "USA",
+      "posted_on": "2026-02-15",
+      "transaction_id": "af61776f-5029-4263-a1e4-160b85263af4"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": -12675,
+      "channel": "card",
+      "descriptor": "FUENTES, HARRIS AND LEE",
+      "merchant_country": "USA",
+      "posted_on": "2026-10-29",
+      "transaction_id": "6409be7e-a135-4c48-bf31-89d9c5e3f59b"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": -615,
+      "channel": "card",
+      "descriptor": "WATSON GROUP",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-28",
+      "transaction_id": "4bee2186-5618-4075-a4f8-2d33452b29b6"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": -13398,
+      "channel": "card",
+      "descriptor": "MARTIN-THORNTON",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-17",
+      "transaction_id": "ff7399e1-b6b5-4239-93f5-d0ad2e17bdeb"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": -19371,
+      "channel": "card",
+      "descriptor": "BENSON LLC",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-08",
+      "transaction_id": "c1dac224-17aa-4d7c-9029-76083dd0eb95"
+    },
+    {
+      "account_id": "3976e504-66d8-4317-a38c-49fee6a840d6",
+      "amount": -71807,
+      "channel": "card",
+      "descriptor": "MILLER, JONES AND JOHNSON",
+      "merchant_country": "USA",
+      "posted_on": "2026-02-10",
+      "transaction_id": "afe5ab1b-43c8-4b79-b75d-512f4a429af5"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": 382307,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "7947238d-2d65-41d9-8ab9-2ccd6dc62550"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": -4717,
+      "channel": "card",
+      "descriptor": "GRAY-CHANG",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-24",
+      "transaction_id": "214c5829-9a82-464e-b940-e1440984b4ad"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": -13362,
+      "channel": "card",
+      "descriptor": "BROWN PLC",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-26",
+      "transaction_id": "4de640aa-0753-4429-815e-4386833c27f6"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": -9354,
+      "channel": "card",
+      "descriptor": "POWERS-MORRISON",
+      "merchant_country": "USA",
+      "posted_on": "2026-02-24",
+      "transaction_id": "c6f3e3f9-12be-4443-88fd-c1eec338676f"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": -2834,
+      "channel": "card",
+      "descriptor": "BENNETT, HOUSE AND WALKER",
+      "merchant_country": "USA",
+      "posted_on": "2026-02-24",
+      "transaction_id": "81f38af2-e5d2-44dd-a65d-b8fc0e62a955"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": -3908,
+      "channel": "card",
+      "descriptor": "EDWARDS INC",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-10",
+      "transaction_id": "30a18a15-63eb-4582-a0db-1f2e3fc5b1b1"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": -4214,
+      "channel": "card",
+      "descriptor": "ACEVEDO AND SONS",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-06",
+      "transaction_id": "41d799f7-2d1d-4612-a60f-f1b42d50e8a3"
+    },
+    {
+      "account_id": "d8bc974e-c63b-46e7-9b2a-5257317086fb",
+      "amount": -54123,
+      "channel": "card",
+      "descriptor": "SCOTT-RODRIGUEZ",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-22",
+      "transaction_id": "9390b6d1-06c4-456f-8bd5-3141380b50a7"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": 281529,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "da971ce7-d219-4eff-b345-cca74c4c8b5b"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": -12981,
+      "channel": "card",
+      "descriptor": "TURNER AND SONS",
+      "merchant_country": "USA",
+      "posted_on": "2026-10-22",
+      "transaction_id": "d68cd2bb-5e12-46c1-9544-b2ddf4b84b78"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": -15818,
+      "channel": "card",
+      "descriptor": "REYNOLDS LLC",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-12",
+      "transaction_id": "9d989f35-5871-42e2-8cc7-072b6b562457"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": -19990,
+      "channel": "card",
+      "descriptor": "WILSON-SMITH",
+      "merchant_country": "USA",
+      "posted_on": "2026-08-18",
+      "transaction_id": "5b1ad022-78cd-4141-bbea-c0108e1f3d27"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": -15962,
+      "channel": "card",
+      "descriptor": "HOLMES, LARA AND WALKER",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-12",
+      "transaction_id": "94c3db10-b10c-49db-b42e-301a8a4d4d4e"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": -15321,
+      "channel": "card",
+      "descriptor": "RIVERA PLC",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-10",
+      "transaction_id": "b2c71a21-3235-4658-b3af-ad82953eb2b7"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": -16488,
+      "channel": "card",
+      "descriptor": "JAMES GROUP",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-09",
+      "transaction_id": "6de7f33c-3437-4023-86c5-404677337e3d"
+    },
+    {
+      "account_id": "c85daf6e-7832-4d65-93ae-77a4676e4129",
+      "amount": -23106,
+      "channel": "card",
+      "descriptor": "ALVAREZ-RUIZ",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-14",
+      "transaction_id": "dbc430f4-db4e-4a93-873d-1c57de235dc2"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "amount": -5641,
+      "channel": "card",
+      "descriptor": "HUNT, CASTANEDA AND EVANS",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-01",
+      "transaction_id": "59b0f02e-85a4-4bea-8c9b-44f0c7511cca"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "amount": -2103,
+      "channel": "card",
+      "descriptor": "BAKER-SANCHEZ",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-11",
+      "transaction_id": "8925f47d-8352-4873-97d1-a61c6875d2c2"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "amount": -8221,
+      "channel": "card",
+      "descriptor": "YOUNG, YODER AND MOORE",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-20",
+      "transaction_id": "11856ff1-56cf-4c1e-8077-08ae0f009a24"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "amount": -1631,
+      "channel": "card",
+      "descriptor": "AGUILAR AND SONS",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-17",
+      "transaction_id": "57d238e9-7a2c-41ae-93db-fb14ad29aee5"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "amount": -7728,
+      "channel": "card",
+      "descriptor": "FRENCH, COOPER AND MURRAY",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-05",
+      "transaction_id": "a37330c5-2dec-436b-aeb3-191ca2a8fc82"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "amount": -7764,
+      "channel": "card",
+      "descriptor": "HULL-VILLANUEVA",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-05",
+      "transaction_id": "a7cda8fd-0879-4f4e-9006-b7e6742a7be2"
+    },
+    {
+      "account_id": "901928a8-24aa-4e9f-8024-0b636c3c6a4b",
+      "amount": -87378,
+      "channel": "card",
+      "descriptor": "POLLARD, CARDENAS AND LEE",
+      "merchant_country": "USA",
+      "posted_on": "2026-10-07",
+      "transaction_id": "982cd628-e8e1-40b2-8a78-9b8b473c3a39"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "amount": 483285,
+      "channel": "deposit",
+      "descriptor": "OPENING DEPOSIT",
+      "merchant_country": "USA",
+      "posted_on": "2026-01-05",
+      "transaction_id": "6ec8e5a9-d157-4ac1-9334-d673e45467aa"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "amount": -13639,
+      "channel": "card",
+      "descriptor": "HARPER GROUP",
+      "merchant_country": "USA",
+      "posted_on": "2026-11-09",
+      "transaction_id": "74a5ef01-b76c-4f31-a510-87dc327f8fe1"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "amount": -15588,
+      "channel": "card",
+      "descriptor": "WILLIAMS LTD",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-02",
+      "transaction_id": "db1bd825-cef8-4937-8817-930c9b9e4321"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "amount": -7759,
+      "channel": "card",
+      "descriptor": "BOWMAN, INGRAM AND JAMES",
+      "merchant_country": "USA",
+      "posted_on": "2026-04-20",
+      "transaction_id": "926fd4bf-f405-4503-85ec-5f3469d716ae"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "amount": -16212,
+      "channel": "card",
+      "descriptor": "WAGNER-HUTCHINSON",
+      "merchant_country": "USA",
+      "posted_on": "2026-06-08",
+      "transaction_id": "617a19d3-363e-4643-9b04-60bccf6be922"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "amount": -12755,
+      "channel": "card",
+      "descriptor": "JOHNSTON, HENRY AND WILSON",
+      "merchant_country": "USA",
+      "posted_on": "2026-10-20",
+      "transaction_id": "f3e022b5-0926-40f2-b1ae-e47d353b5365"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "amount": -2762,
+      "channel": "card",
+      "descriptor": "POWELL, MULLINS AND BERRY",
+      "merchant_country": "USA",
+      "posted_on": "2026-11-18",
+      "transaction_id": "031cdb03-0536-4f55-a165-7886aa6e6ab2"
+    },
+    {
+      "account_id": "1f6fcf29-8da3-4382-be41-89e3a5e14141",
+      "amount": -82591,
+      "channel": "card",
+      "descriptor": "STEPHENSON-NORTON",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-07",
+      "transaction_id": "7eac17a6-51a3-4460-b54a-095d3ce0d6c8"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "amount": -11569,
+      "channel": "card",
+      "descriptor": "VALENTINE LLC",
+      "merchant_country": "USA",
+      "posted_on": "2026-10-09",
+      "transaction_id": "a3a6eda5-0b8b-40be-b773-6456f843f58a"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "amount": -19706,
+      "channel": "card",
+      "descriptor": "BROWN-ALVAREZ",
+      "merchant_country": "USA",
+      "posted_on": "2026-09-25",
+      "transaction_id": "cb0e088f-604c-48ba-8db5-1b14aacf842b"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "amount": -13738,
+      "channel": "card",
+      "descriptor": "HOLMES-CLARK",
+      "merchant_country": "USA",
+      "posted_on": "2026-03-09",
+      "transaction_id": "7c50f581-7d97-4444-ab06-4e93a33dcd00"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "amount": -4547,
+      "channel": "card",
+      "descriptor": "DAY, MORAN AND MCDONALD",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-28",
+      "transaction_id": "a6d85fd1-8053-404e-bfed-c35dea982609"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "amount": -4619,
+      "channel": "card",
+      "descriptor": "WALTERS-CUNNINGHAM",
+      "merchant_country": "USA",
+      "posted_on": "2026-04-17",
+      "transaction_id": "89fe222a-55d2-4424-9d60-74859acc1ece"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "amount": -10431,
+      "channel": "card",
+      "descriptor": "WALSH-LESTER",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-11",
+      "transaction_id": "5014f0ec-062e-4d46-bdcf-64008348107e"
+    },
+    {
+      "account_id": "d882b009-cf33-47b1-b04b-74697272b82a",
+      "amount": -18008,
+      "channel": "card",
+      "descriptor": "SCOTT AND SONS",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-07",
+      "transaction_id": "018e5513-4883-4504-805e-f5f11f68f39d"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "amount": -16654,
+      "channel": "card",
+      "descriptor": "WILSON, BUTLER AND CARTER",
+      "merchant_country": "USA",
+      "posted_on": "2026-04-10",
+      "transaction_id": "43bc757a-d8a2-4830-a311-a63f7eb8b497"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "amount": -1306,
+      "channel": "card",
+      "descriptor": "JONES GROUP",
+      "merchant_country": "USA",
+      "posted_on": "2026-11-20",
+      "transaction_id": "41f86281-78b8-43c3-be28-0716c096b39c"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "amount": -3384,
+      "channel": "card",
+      "descriptor": "ADAMS-DUKE",
+      "merchant_country": "USA",
+      "posted_on": "2026-12-08",
+      "transaction_id": "9c36cc32-8c3e-4add-8b83-e58138935b31"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "amount": -5162,
+      "channel": "card",
+      "descriptor": "LEACH INC",
+      "merchant_country": "USA",
+      "posted_on": "2026-05-12",
+      "transaction_id": "b044a4b8-7bb6-45da-ab58-f61dc58c2d89"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "amount": -12158,
+      "channel": "card",
+      "descriptor": "LEE-FORD",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-14",
+      "transaction_id": "517ed2e1-2f18-40f0-9d34-efac0585c722"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "amount": -1040,
+      "channel": "card",
+      "descriptor": "TORRES-RAMOS",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-03",
+      "transaction_id": "365859ae-6627-4774-8064-a1709d3305a9"
+    },
+    {
+      "account_id": "e29a82b4-37fc-4453-bb13-bc1d70b4e46b",
+      "amount": -60869,
+      "channel": "card",
+      "descriptor": "HUDSON AND SONS",
+      "merchant_country": "USA",
+      "posted_on": "2026-07-07",
+      "transaction_id": "dda49e44-4862-48a5-8dd6-47bb489ff524"
+    }
+  ]
+}
