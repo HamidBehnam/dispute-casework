@@ -13,6 +13,7 @@ from dispute_casework import database as pools
 from dispute_casework.database import (
     CONNECTION_LIMIT,
     DatabaseSettings,
+    bank_pool,
     checkpointer_pool,
     connect,
     engine,
@@ -30,9 +31,21 @@ def test_startup_refuses_pools_over_the_connection_limit(
         pools.check_pool_budget,
         partial(tier_engines, settings),
         partial(checkpointer_pool, settings),
+        partial(bank_pool, settings),
     ):
         with pytest.raises(RuntimeError, match=f"allows {CONNECTION_LIMIT}"):
             start()
+
+
+@pytest.mark.parametrize("share", ["BANK_POOL_SIZE", "CORPUS_LOAD_CONNECTIONS"])
+def test_the_budget_counts_the_bank_and_a_corpus_load(
+    monkeypatch: pytest.MonkeyPatch, share: str
+) -> None:
+    """The budget is full: one more connection for either share is refused."""
+    pools.check_pool_budget()
+    monkeypatch.setattr(pools, share, getattr(pools, share) + 1)
+    with pytest.raises(RuntimeError, match=f"can open {CONNECTION_LIMIT + 1} "):
+        pools.check_pool_budget()
 
 
 def test_the_login_refuses_a_seventeenth_connection(database: DatabaseSettings) -> None:

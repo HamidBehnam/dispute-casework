@@ -38,6 +38,10 @@ CHECKPOINTER_CONNECTION: dict[str, Any] = {
     "row_factory": dict_row,
 }
 CHECKPOINTER_POOL_SIZE = 4
+BANK = "bank_rw"
+BANK_POOL_SIZE = 2
+# corpus.load holds its lock session and a one-connection engine as the same login.
+CORPUS_LOAD_CONNECTIONS = 2
 
 
 class DatabaseSettings(BaseSettings):
@@ -164,9 +168,33 @@ def checkpointer_pool(
     )
 
 
+def bank_pool(
+    settings: DatabaseSettings,
+) -> AsyncConnectionPool[AsyncConnection[DictRow]]:
+    """The mock bank's pool; each request runs its statements in a transaction."""
+    check_pool_budget()
+    connection_class, keywords = async_connection(settings)
+    return AsyncConnectionPool(
+        settings.url.get_secret_value(),
+        connection_class=connection_class,
+        kwargs=keywords
+        | {"autocommit": True, "row_factory": dict_row, "options": f"-c role={BANK}"},
+        reset=reset_role,
+        min_size=1,
+        max_size=BANK_POOL_SIZE,
+        open=False,
+    )
+
+
 def check_pool_budget() -> None:
-    """Refuses to start when the pools could exceed the login's CONNECTION LIMIT."""
-    pooled = len(TIERS) * (TIER_POOL_SIZE + TIER_MAX_OVERFLOW) + CHECKPOINTER_POOL_SIZE
+    """Refuses to start when every process's pools and a corpus load could exceed
+    the login's CONNECTION LIMIT, which all of them share."""
+    pooled = (
+        len(TIERS) * (TIER_POOL_SIZE + TIER_MAX_OVERFLOW)
+        + CHECKPOINTER_POOL_SIZE
+        + BANK_POOL_SIZE
+        + CORPUS_LOAD_CONNECTIONS
+    )
     if pooled > CONNECTION_LIMIT:
         raise RuntimeError(
             f"the pools can open {pooled} connections; "
