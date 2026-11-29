@@ -35,6 +35,7 @@ dependencies = [
 dev = [
     "cryptography==50.0.2",
     "deepeval==4.2.8",
+    "faker==40.63.0",
     "ir-measures==0.4.3",
     "langgraph-checkpoint==4.3.0",
     "mypy==2.3.1",
