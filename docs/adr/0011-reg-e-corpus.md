@@ -179,7 +179,7 @@ The ancestry is derived from the ID alone (`corpus.chunk_contents`).
 
 - **What it does.** The local database and the server both run PostgreSQL 18.
 - **What it changed and cost.** One in-place, irreversible upgrade of the server. Its pre-upgrade validation passed, and no scale-up was needed.
-- **Why it over the alternative.** Azure Database for PostgreSQL offers 18, and 18 is supported until November 14, 2030 against 17's November 8, 2029. ADR 0005 left the move to this step.
+- **Why it over the alternative.** Moving in this step keeps one engine locally and on Azure, and puts the irreversible upgrade on a server that holds only the corpus and test data, rather than on the deployed slice at step 18, where differences of 18 would first show under use. Azure Database for PostgreSQL offers 18, supported until November 14, 2030 against 17's November 8, 2029; ADR 0005 left the move to this step.
 
 ### The source documents and the procedure copies
 
