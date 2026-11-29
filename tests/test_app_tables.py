@@ -51,6 +51,24 @@ SEEDED_KEY = "seeded-approval"
 OTHER_KEY = "other-approval"
 
 APP_TABLES = ["app.cases", "app.actions", "app.approvals", "app.audit_events"]
+BANK_TABLES = [
+    "bank.accounts",
+    "bank.transactions",
+    "bank.statements",
+    "bank.disputes",
+    "bank.ledger_entries",
+]
+BANK_READS = {
+    "app.actions": {"action_id", "payload"},
+    "app.approvals": {"action_id", "decision"},
+}
+LEDGER_INSERT_COLUMNS = {
+    "idempotency_key",
+    "account_id",
+    "dispute_id",
+    "event_type",
+    "amount",
+}
 INSERT_COLUMNS = {
     "app.cases": {"case_id", "preparer_oid"},
     "app.actions": {"action_id", "case_id", "preparer_oid", "payload"},
@@ -169,11 +187,17 @@ def privileges(connection: Connection[Any], role: str, table: str) -> set[str]:
 
 
 def insertable_columns(connection: Connection[Any], role: str, table: str) -> set[str]:
+    return columns_held(connection, role, table, "INSERT")
+
+
+def columns_held(
+    connection: Connection[Any], role: str, table: str, privilege: str
+) -> set[str]:
     rows = connection.execute(
         "SELECT attname FROM pg_attribute"
         " WHERE attrelid = %s::oid AND attnum > 0 AND NOT attisdropped"
-        " AND has_column_privilege(%s, attrelid, attnum, 'INSERT')",
-        (relation(connection, table), role),
+        " AND has_column_privilege(%s, attrelid, attnum, %s)",
+        (relation(connection, table), role, privilege),
     ).fetchall()
     return {column for (column,) in rows}
 
@@ -202,17 +226,54 @@ def test_no_other_settable_role_reaches_the_app_or_bank_tables(
         roles = settable_roles(connection)
         assert LOADER in roles
         for role in roles:
-            assert connection.execute(
-                "SELECT has_schema_privilege(%s, 'bank', 'USAGE')", (role,)
-            ).fetchone() == (False,)
-            assert privileges(connection, role, "bank.ledger_entries") == set()
-            if role == "app_rw":
+            if role != "bank_rw":
+                assert connection.execute(
+                    "SELECT has_schema_privilege(%s, 'bank', 'USAGE')", (role,)
+                ).fetchone() == (False,)
+                for table in BANK_TABLES:
+                    assert privileges(connection, role, table) == set()
+            if role in ("app_rw", "bank_rw"):
                 continue
             assert connection.execute(
                 "SELECT has_schema_privilege(%s, 'app', 'USAGE')", (role,)
             ).fetchone() == (False,)
             for table in APP_TABLES:
                 assert privileges(connection, role, table) == set()
+
+
+def test_bank_rw_holds_exactly_its_grants(database: DatabaseSettings) -> None:
+    with connect(database) as connection:
+        for schema in ("bank", "app"):
+            assert connection.execute(
+                "SELECT has_schema_privilege('bank_rw', %s, 'USAGE')", (schema,)
+            ).fetchone() == (True,)
+        for table in BANK_TABLES[:-1]:
+            assert privileges(connection, "bank_rw", table) == {"SELECT"}
+        assert privileges(connection, "bank_rw", "bank.ledger_entries") == {
+            "SELECT",
+            "INSERT",
+        }
+        assert (
+            insertable_columns(connection, "bank_rw", "bank.ledger_entries")
+            == LEDGER_INSERT_COLUMNS
+        )
+        for table in APP_TABLES:
+            expected = {"SELECT"} if table in BANK_READS else set()
+            assert privileges(connection, "bank_rw", table) == expected
+        for table, columns in BANK_READS.items():
+            assert columns_held(connection, "bank_rw", table, "SELECT") == columns
+
+
+def test_no_settable_role_can_update_delete_or_truncate_a_bank_table(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    with loader_grant(), connect(database) as connection:
+        for role in settable_roles(connection):
+            for table in BANK_TABLES:
+                held = privileges(connection, role, table)
+                assert held.isdisjoint({"UPDATE", "DELETE", "TRUNCATE"})
+        assert "bank_owner" not in settable_roles(connection)
 
 
 def test_no_settable_role_can_update_delete_or_truncate_an_app_table(
@@ -333,10 +394,21 @@ def test_owners(database: DatabaseSettings) -> None:
         owned_by_app_rw = connection.execute(
             "SELECT count(*) FROM pg_class WHERE relowner = 'app_rw'::regrole"
         ).fetchone()
-    assert dict(owners) == dict.fromkeys(APP_TABLES, "app_owner") | {
-        "bank.ledger_entries": "bank_owner"
-    }
+    assert dict(owners) == dict.fromkeys(APP_TABLES, "app_owner") | dict.fromkeys(
+        BANK_TABLES, "bank_owner"
+    )
     assert owned_by_app_rw == (0,)
+
+
+@pytest.mark.parametrize("role", ["tier_public", "tier_full", "lg_app", "app_rw"])
+def test_the_other_settable_roles_are_refused_on_schema_bank(
+    database: DatabaseSettings, role: str
+) -> None:
+    with (
+        connect(database, options=f"-c role={role}") as connection,
+        pytest.raises(psycopg.errors.InsufficientPrivilege, match="schema bank"),
+    ):
+        connection.execute("SELECT count(*) FROM bank.accounts")
 
 
 @pytest.mark.parametrize("tier", ["tier_public", "tier_full", "lg_app"])
@@ -656,14 +728,39 @@ def test_a_repeated_approval_key_is_refused(database: DatabaseSettings) -> None:
 
 
 def test_a_repeated_ledger_idempotency_key_is_refused(
-    runner: DatabaseSettings,
+    superuser: DatabaseSettings,
 ) -> None:
-    with connect(runner) as connection:
+    """The same key on two disputes, so only the key's own constraint refuses it."""
+    account, transaction, key = (
+        uuid.UUID(int=901),
+        uuid.UUID(int=902),
+        uuid.UUID(int=903),
+    )
+    disputes = (uuid.UUID(int=904), uuid.UUID(int=905))
+    post = (
+        "INSERT INTO bank.ledger_entries"
+        " (idempotency_key, account_id, dispute_id, event_type, amount)"
+        " VALUES (%s, %s, %s, 'PROVISIONAL_CREDIT', 100)"
+    )
+    with connect(superuser) as connection:
         connection.execute(
-            "INSERT INTO bank.ledger_entries (idempotency_key) VALUES ('posted')"
+            "INSERT INTO bank.accounts (account_id, kind, holder_name, opened_on)"
+            " VALUES (%s, 'checking', 'A Holder', '2026-01-02')",
+            (account,),
         )
-        with pytest.raises(psycopg.errors.UniqueViolation, match="idempotency_key"):
+        connection.execute(
+            "INSERT INTO bank.transactions (transaction_id, account_id, posted_on,"
+            " amount, descriptor, channel, merchant_country)"
+            " VALUES (%s, %s, '2026-02-03', -100, 'SHOP', 'card', 'USA')",
+            (transaction, account),
+        )
+        for dispute in disputes:
             connection.execute(
-                "INSERT INTO bank.ledger_entries (idempotency_key) VALUES ('posted')"
+                "INSERT INTO bank.disputes (dispute_id, account_id, transaction_id,"
+                " amount, notice_received_on) VALUES (%s, %s, %s, 100, '2026-02-10')",
+                (dispute, account, transaction),
             )
+        connection.execute(post, (key, account, disputes[0]))
+        with pytest.raises(psycopg.errors.UniqueViolation, match="idempotency_key"):
+            connection.execute(post, (key, account, disputes[1]))
         connection.rollback()
