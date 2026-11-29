@@ -169,26 +169,6 @@ SCENARIOS = (
 )
 
 
-def monthly_statements(
-    fake: Faker, account_id: str, opened_on: date
-) -> list[dict[str, Any]]:
-    statements = []
-    start = opened_on
-    while start <= LAST_DAY:
-        end = start.replace(day=monthrange(start.year, start.month)[1])
-        statements.append(
-            {
-                "statement_id": fake.uuid4(),
-                "account_id": account_id,
-                "period_start": start.isoformat(),
-                "period_end": end.isoformat(),
-                "sent_on": (end + timedelta(days=1)).isoformat(),
-            }
-        )
-        start = end + timedelta(days=1)
-    return statements
-
-
 def transaction(
     fake: Faker,
     account_id: str,
@@ -232,7 +212,19 @@ def render() -> str:
                 "opened_on": scenario.opened_on.isoformat(),
             }
         )
-        seed["statements"] += monthly_statements(fake, account_id, scenario.opened_on)
+        start = scenario.opened_on
+        while start <= LAST_DAY:
+            end = start.replace(day=monthrange(start.year, start.month)[1])
+            seed["statements"].append(
+                {
+                    "statement_id": fake.uuid4(),
+                    "account_id": account_id,
+                    "period_start": start.isoformat(),
+                    "period_end": end.isoformat(),
+                    "sent_on": (end + timedelta(days=1)).isoformat(),
+                }
+            )
+            start = end + timedelta(days=1)
 
         if scenario.kind == "checking":
             seed["transactions"].append(
