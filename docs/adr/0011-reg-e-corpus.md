@@ -3,11 +3,13 @@
 Status: Accepted. Supersedes 0004 and 0005 in part.
 
 In 0004:
-- the "Database image." bullet's `pgvector/pgvector:0.8.7-pg17` (now `0.8.7-pg18`).
+- the "Database image." bullet's `pgvector/pgvector:0.8.7-pg17` (now `0.8.7-pg18`);
+- the "Table." bullet's row IDs `uuid5(snapshot:paragraph_id)` (now `uuid5(<manifest sha256>:<paragraph_id>)`, so two snapshots of one eCFR date never share a row ID).
 
 In 0005:
 - the "Server." bullet's "PostgreSQL 17 (18 is a decision for the corpus step)" (the server now runs 18.6);
 - the "Who owns the table, who writes, through what." bullet's `TRUNCATE` for `corpus_loader` (the loader now holds `DELETE`);
+- the finding "The loader grant inherits."'s "a connection bound to `corpus_loader` truncates and inserts" (the test it names now deletes and inserts);
 - the "Corpus reload" entry (a load no longer truncates and refills the table, and no longer labels every row `public`);
 - the finding "The load is not atomic: a load that fails midway leaves the table partly filled", and the limit "A load of this corpus against Azure takes minutes, one commit per row over the network, and is not atomic" (the tiers now see only the active snapshot, so a load that stops part way changes nothing they read).
 
@@ -55,10 +57,12 @@ A number that goes back anywhere else is refused.
 
 The ancestry is derived from the ID alone (`corpus.chunk_contents`).
 
-**Measurement.** It was measured as pre-registered, paired over the 48 queries of `tests/queries-08.json`. The three arms are:
+**Measurement.** It was measured as pre-registered, paired over the 48 queries of `tests/queries-08.json`, the gates over the 42 of the gate strata (`method.gate_strata`). The three arms are:
 - S2, the step-2 files as committed;
 - N1, the step-8 corpus in format 1;
 - N2, the same corpus in format 2.
+
+**Labels.** A query's label is the lowest paragraph that, read with its own subordinate paragraphs, states the whole answer: a lone list item when its lead-in only introduces it, the lead-in when its condition, deadline, permission or duty is needed. Each label carries the number of the rule it was chosen under (`rule` in `tests/queries-08.json`).
 
 **Who wrote the evaluation set.** A seat that had not seen format 2 wrote the queries and their labels, and the counted run is never re-labelled.
 
@@ -104,12 +108,12 @@ The ancestry is derived from the ID alone (`corpus.chunk_contents`).
 
 **PostgreSQL 18.**
 - Locally: `pgvector/pgvector:0.8.7-pg18` by digest.
-- On Azure: `psql-dcw-cus` was upgraded in place from 17.11 to 18.6 on 2026-11-28. The upgrade cannot be undone.
+- On Azure: `psql-dcw-cus` was upgraded in place from 17.11 to 18.6 on 2026-11-29 UTC. The upgrade cannot be undone.
 
 **Revision 0005 on Azure.**
 - 0005 is applied there, and N2 is loaded and active.
 - The load took 581 s for 1,862 rows. ADR 0005's 199 s was for 1,742 rows on 17 under revision 0002. The cause of the difference was not measured.
-- The two Azure observations of ADR 0010 hold on 18: every database's locale provider is libc, and the creator's grant-back row is present.
+- The grant-back row ADR 0010 recorded is present on 18, and every database reads the libc locale provider (`c`).
 
 **ADR 0010's quotes.** Its PostgreSQL 17 quotations, on table owners and row security and on NULLs in check and foreign-key constraints, are word for word in the PostgreSQL 18 documentation.
 
@@ -135,11 +139,11 @@ The ancestry is derived from the ID alone (`corpus.chunk_contents`).
 
 ### Content format 2
 
-- **What it does.** A lead-in and its list items each carry the other's text, so a query that matches either finds both.
+- **What it does.** A lead-in and its list items each carry the other's text, so either one's chunk holds the lead-in's words and its items' text.
 - **What it changed and cost.**
   - The corpus was embedded twice, about 85 minutes at the current quota.
   - One recording of 144 rerank calls, each billed one search unit. That is an observation on one deployment, not a published rule.
-  - The largest N2 record with the longest query is 3,740 + 32 tokens counted with cl100k_base, a proxy, against the 4,096 tokens per document that the cohere SDK documents as its default. What Foundry does above it is not established.
+  - The largest N2 record with the longest query is 3,740 + 32 tokens counted with cl100k_base, a proxy, against 4,096 tokens: the context window in Foundry's model catalog for this deployment, and the per-document default the cohere SDK documents. What Foundry does above it is not established.
 - **Why it over the alternative.**
   - None of nine checked components does the job. Parent-document and auto-merging retrievers return the parent in place of the cited paragraph. Header and section splitters do not see the paragraph nodes. A layout chunker merges list items and drops the eCFR ids. Contextual retrieval is model-written. Late chunking needs a different embedding output.
   - Format 2 met both pre-registered gates against format 1.
@@ -148,20 +152,19 @@ The ancestry is derived from the ID alone (`corpus.chunk_contents`).
 
 - **What it does.** The tiers see one complete snapshot at every moment; a failed, partial or second load changes nothing they read.
 - **What it changed and cost.**
-  - Revision 0005 changed, before it was applied anywhere.
+  - Revision 0005 changed, before it was applied on Azure.
   - A load takes an advisory lock and writes the version rows first.
   - The residual window above is recorded, not closed.
 - **Why it over the alternative.**
   - Truncating and refilling leaves the tiers an empty, then partial, table for the length of the load.
-  - One transaction around the vendor's insert is not available: the vendor commits per row on its own connections.
-  - A lock row in a table would need its own clean-up, which the server does for an advisory lock at the end of its session.
+  - One transaction with an insert written here would replace the vendor's insert with own code, and truncating inside it holds an exclusive lock, so the tier searches would wait for the load.
   - Refusing a second load, rather than making it wait, leaves the first load's result and tells the operator.
 
 ### Labels and the review
 
 - **What it does.** A restricted procedure is readable by `tier_full` only, and its label is the one written in its reviewed file. The loader copies the label and never chooses one, and the database refuses a mislabelled procedure row too.
 - **What it changed and cost.**
-  - No committed corpus byte changed.
+  - No existing committed corpus byte changed; each step-8 snapshot gained copies of its procedure files.
   - The checks are made on every load, against the snapshot's own copies of the procedure files.
 - **Why it over the alternative.**
   - Writing `public` into every record of the committed chunk files would have changed the inputs of the counted comparison, along with its snapshot and row IDs. So would recording an embed date in the two counted manifests. A counted run's inputs stay as committed.
@@ -169,15 +172,21 @@ The ancestry is derived from the ID alone (`corpus.chunk_contents`).
 
 ### PostgreSQL 18
 
-- **What it does.** The local database and the server run the same major version.
+- **What it does.** The local database and the server both run PostgreSQL 18.
 - **What it changed and cost.** One in-place, irreversible upgrade of the server. Its pre-upgrade validation passed, and no scale-up was needed.
-- **Why it over the alternative.** Azure Database for PostgreSQL offers 18, supported until November 2030 against 17's November 2029. Staying on 17 would have left the server one major version behind the local database, and every later step would have carried the upgrade.
+- **Why it over the alternative.** Azure Database for PostgreSQL offers 18, and 18 is supported until November 14, 2030 against 17's November 8, 2029. ADR 0005 left the move to this step.
+
+### The source documents and the procedure copies
+
+- **The archive.** The fixtures' source documents are kept with their hashes, so a fixture can be checked against a document that has since moved or been archived by its publisher.
+- **The copies.** A snapshot that carries its inputs loads unchanged after a later procedure revision.
 
 ## Rejected
 
 - An explicit `max_tokens_per_doc` on rerank: it would change the request bodies of the counted run's cassettes.
 - Writing the access label into every committed record, and recording an embed date in the committed manifests: both rewrite the counted run's inputs.
-- Keeping superseded procedure versions in the corpus, or putting the version into the paragraph ID: the snapshot already identifies the text.
+- Keeping superseded procedure versions in the corpus: paragraph IDs carry no version, so a label would match the old and the new text.
+- Putting the version into the paragraph ID: every procedure citation ID would change on a revision, with a new embed and new cassettes.
 
 ## Limits
 
