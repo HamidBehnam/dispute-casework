@@ -283,6 +283,125 @@ def test_a_dispute_names_a_transaction_on_its_own_account(
         )
 
 
+STATEMENT = next(
+    s for s in SEED["statements"] if s["account_id"] == DISPUTE["account_id"]
+)
+
+
+@pytest.mark.parametrize(
+    ("insert", "values", "refusal", "constraint"),
+    [
+        (
+            "accounts (account_id, kind, holder_name, opened_on)",
+            (uuid.uuid4(), "savings", "A Holder", "2026-01-05"),
+            psycopg.errors.CheckViolation,
+            "account_kind",
+        ),
+        (
+            "transactions (transaction_id, account_id, posted_on, amount,"
+            " descriptor, channel, merchant_country)",
+            (
+                uuid.uuid4(),
+                DISPUTE["account_id"],
+                "2026-03-02",
+                0,
+                "SHOP",
+                "card",
+                "USA",
+            ),
+            psycopg.errors.CheckViolation,
+            "transaction_amount",
+        ),
+        (
+            "transactions (transaction_id, account_id, posted_on, amount,"
+            " descriptor, channel, merchant_country)",
+            (
+                uuid.uuid4(),
+                DISPUTE["account_id"],
+                "2026-03-02",
+                -100,
+                "SHOP",
+                "wire",
+                "USA",
+            ),
+            psycopg.errors.CheckViolation,
+            "transaction_channel",
+        ),
+        (
+            "statements (statement_id, account_id, period_start, period_end, sent_on)",
+            (
+                uuid.uuid4(),
+                DISPUTE["account_id"],
+                "2027-02-01",
+                "2027-01-31",
+                "2027-02-01",
+            ),
+            psycopg.errors.CheckViolation,
+            "statement_dates",
+        ),
+        (
+            "statements (statement_id, account_id, period_start, period_end, sent_on)",
+            (
+                uuid.uuid4(),
+                DISPUTE["account_id"],
+                "2027-01-01",
+                "2027-01-31",
+                "2027-01-30",
+            ),
+            psycopg.errors.CheckViolation,
+            "statement_dates",
+        ),
+        (
+            "statements (statement_id, account_id, period_start, period_end, sent_on)",
+            (
+                uuid.uuid4(),
+                DISPUTE["account_id"],
+                STATEMENT["period_start"],
+                STATEMENT["period_end"],
+                STATEMENT["sent_on"],
+            ),
+            psycopg.errors.UniqueViolation,
+            "statements_account_id_period_end_key",
+        ),
+        (
+            "disputes (dispute_id, account_id, transaction_id, amount,"
+            " notice_received_on)",
+            (
+                uuid.uuid4(),
+                DISPUTE["account_id"],
+                DISPUTE["transaction_id"],
+                0,
+                "2026-04-20",
+            ),
+            psycopg.errors.CheckViolation,
+            "dispute_amount",
+        ),
+    ],
+    ids=[
+        "account-kind",
+        "transaction-amount",
+        "transaction-channel",
+        "statement-period-ends-before-it-starts",
+        "statement-sent-before-its-period-ends",
+        "two-statements-for-one-period",
+        "dispute-amount",
+    ],
+)
+def test_a_record_that_breaks_its_table_rule_is_refused(
+    superuser: DatabaseSettings,
+    insert: str,
+    values: tuple[Any, ...],
+    refusal: type[psycopg.Error],
+    constraint: str,
+) -> None:
+    """Each row breaks one rule only, so that rule's constraint alone refuses it."""
+    with connect(superuser) as connection, pytest.raises(refusal, match=constraint):
+        connection.execute(
+            f"INSERT INTO bank.{insert} VALUES ({', '.join(['%s'] * len(values))})",
+            values,
+        )
+
+
 def test_a_ledger_entry_is_dated_by_new_york_whatever_the_session_zone(
     database: DatabaseSettings, superuser: DatabaseSettings
 ) -> None:
