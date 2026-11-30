@@ -803,6 +803,26 @@ def test_a_malformed_post_answers_400(
     assert answer.status_code == 400
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"amount": DISPUTE["amount"] + 1},
+        {"financial_account_token": OTHER_DISPUTE["account_id"]},
+    ],
+    ids=["other-amount", "other-account"],
+)
+def test_a_replay_with_other_fields_answers_422(
+    client: TestClient, superuser: DatabaseSettings, changes: dict[str, Any]
+) -> None:
+    token = action(superuser, credit(DISPUTE))
+    body = operation(token, credit(DISPUTE))
+    first = client.post("/v1/management_operations", json=body, headers=KEYED)
+    replay = client.post(
+        "/v1/management_operations", json=body | changes, headers=KEYED
+    )
+    assert (first.status_code, replay.status_code) == (200, 422)
+
+
 def test_a_second_credit_on_a_dispute_answers_400(
     client: TestClient, superuser: DatabaseSettings
 ) -> None:
