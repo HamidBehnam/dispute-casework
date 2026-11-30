@@ -561,16 +561,32 @@ def test_a_post_that_is_not_an_approved_credit_answers_404(
         {"event_type": "PROVISIONAL_CREDIT_REVERSAL"},
         {"direction": "DEBIT"},
         {"amount": 0},
+        {"amount": float("nan")},
+        {"amount": float("inf")},
         {"token": "not-a-uuid"},
     ],
-    ids=["effective-date", "category", "event-type", "direction", "amount", "token"],
+    ids=[
+        "effective-date",
+        "category",
+        "event-type",
+        "direction",
+        "amount",
+        "nan",
+        "infinity",
+        "token",
+    ],
 )
 def test_a_malformed_post_answers_400(
     client: TestClient, superuser: DatabaseSettings, changes: dict[str, Any]
 ) -> None:
+    """Sent as Python's JSON, which writes NaN and Infinity as bare literals."""
     token = action(superuser, credit(DISPUTE))
-    body = operation(token, credit(DISPUTE)) | changes
-    answer = client.post("/v1/management_operations", json=body, headers=KEYED)
+    body = json.dumps(operation(token, credit(DISPUTE)) | changes)
+    answer = client.post(
+        "/v1/management_operations",
+        content=body,
+        headers=KEYED | {"Content-Type": "application/json"},
+    )
     assert answer.status_code == 400
 
 
