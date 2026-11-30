@@ -494,6 +494,43 @@ def test_a_post_answers_200_and_a_replay_the_same_body(
     assert dispute.json()["amounts"]["cardholder"]["provisional"] == DISPUTE["amount"]
 
 
+@pytest.fixture
+def commit_fails(superuser: DatabaseSettings) -> Iterator[None]:
+    """A deferred trigger that refuses every ledger insert when it commits."""
+    with connect(superuser) as connection:
+        connection.execute(
+            "CREATE FUNCTION bank.refuse_at_commit() RETURNS trigger"
+            " LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused at commit'; END $$"
+        )
+        connection.execute(
+            "CREATE CONSTRAINT TRIGGER refuse_at_commit AFTER INSERT"
+            " ON bank.ledger_entries DEFERRABLE INITIALLY DEFERRED"
+            " FOR EACH ROW EXECUTE FUNCTION bank.refuse_at_commit()"
+        )
+    yield
+    with connect(superuser) as connection:
+        connection.execute("DROP TRIGGER refuse_at_commit ON bank.ledger_entries")
+        connection.execute("DROP FUNCTION bank.refuse_at_commit()")
+
+
+def test_a_post_whose_commit_fails_is_not_answered_200(
+    database: DatabaseSettings,
+    superuser: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    commit_fails: None,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database.url.get_secret_value())
+    monkeypatch.setenv("BANK_API_KEY", KEY)
+    token = action(superuser, credit(DISPUTE))
+    with TestClient(mockbank.create_app(), raise_server_exceptions=False) as client:
+        answer = client.post(
+            "/v1/management_operations",
+            json=operation(token, credit(DISPUTE)),
+            headers=KEYED,
+        )
+    assert answer.status_code == 500
+
+
 @pytest.mark.parametrize(
     ("decision", "changes"),
     [
