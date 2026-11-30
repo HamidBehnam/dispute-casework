@@ -399,6 +399,12 @@ def test_every_route_refuses_a_request_without_the_key(
         assert answer.headers["WWW-Authenticate"] == "APIKey"
 
 
+@pytest.mark.parametrize("path", ["/openapi.json", "/docs", "/redoc"])
+def test_no_schema_or_docs_route_is_served(client: TestClient, path: str) -> None:
+    """Those routes are not API routes, so the key check would not cover them."""
+    assert client.get(path).status_code == 404
+
+
 def test_the_key_is_compared_with_compare_digest(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
