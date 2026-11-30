@@ -245,30 +245,49 @@ def create_app() -> FastAPI:
         operation: ManagementOperationRequest, database: Database
     ) -> ManagementOperation:
         approved = await one(database, APPROVED_DISPUTE, operation.token)
-        try:
-            cursor = await database.execute(
-                POST,
-                {
-                    "token": operation.token,
-                    "account": operation.financial_account_token,
-                    "dispute": approved["dispute_id"],
-                    "amount": operation.amount,
-                },
+        posted = await database.execute(POSTED, (operation.token,))
+        entry = await posted.fetchone()
+        if entry is None:
+            try:
+                cursor = await database.execute(
+                    POST,
+                    {
+                        "token": operation.token,
+                        "account": operation.financial_account_token,
+                        "dispute": approved["dispute_id"],
+                        "amount": operation.amount,
+                    },
+                )
+            except (
+                psycopg.errors.InsufficientPrivilege,
+                psycopg.errors.ForeignKeyViolation,
+            ) as refused:
+                # The ledger's policy refused a post that is not the approved
+                # payload, or the approved payload names another account's dispute.
+                raise HTTPException(status_code=404) from refused
+            except psycopg.errors.UniqueViolation as refused:
+                if refused.diag.constraint_name != ONE_CREDIT_PER_DISPUTE:
+                    raise
+                raise HTTPException(
+                    status_code=400, detail="one provisional credit per dispute"
+                ) from refused
+            entry = await cursor.fetchone() or await one(
+                database, POSTED, operation.token
             )
-        except (
-            psycopg.errors.InsufficientPrivilege,
-            psycopg.errors.ForeignKeyViolation,
-        ) as refused:
-            # The ledger's policy refused a post that is not the approved payload,
-            # or the approved payload names a dispute on another account.
-            raise HTTPException(status_code=404) from refused
-        except psycopg.errors.UniqueViolation as refused:
-            if refused.diag.constraint_name != ONE_CREDIT_PER_DISPUTE:
-                raise
+        replayed = (
+            entry["financial_account_token"],
+            entry["dispute_token"],
+            entry["amount"],
+        )
+        if replayed != (
+            operation.financial_account_token,
+            approved["dispute_id"],
+            operation.amount,
+        ):
+            # Lithic's answer to a repeated idempotency key with another body.
             raise HTTPException(
-                status_code=400, detail="one provisional credit per dispute"
-            ) from refused
-        entry = await cursor.fetchone() or await one(database, POSTED, operation.token)
+                status_code=422, detail="the token was posted with other fields"
+            )
         return ManagementOperation.model_validate(entry)
 
     return app
