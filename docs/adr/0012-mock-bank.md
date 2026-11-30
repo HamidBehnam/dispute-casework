@@ -1,6 +1,9 @@
 # ADR 0012: The mock bank and its verified write
 
-Status: Accepted. Supersedes 0010 in part: in 0010 the "Revision 0004" bullet's "The ledger has no policy and no grant to any role the application can set." (revision 0006 gives `bank_rw` grants and two policies on the ledger).
+Status: Accepted. Supersedes 0010 in part:
+- the "Revision 0004" bullet's "The ledger has no policy and no grant to any role the application can set." (revision 0006 gives `bank_rw` grants and two policies on the ledger);
+- the "principal comes from two transaction-scoped settings" bullet's "The policies read them as …" and "… so no row is visible and no insert passes." (`bank_rw`'s policies on `app.actions` and `app.approvals` read no setting, so with none it sees every approved action and approval);
+- "One permissive policy per command, SELECT and INSERT, on each app table." (`app.actions` and `app.approvals` now carry a second SELECT policy, for `bank_rw`).
 
 ## Context
 
@@ -20,6 +23,7 @@ An approved provisional credit has to post to the customer's account exactly onc
   - Lithic's spec repository and SDK main carry a provisional credit only as a `CARDHOLDER_LIABILITY` event with action `PROVISIONAL_CREDIT_GRANTED`. Which API version they describe is not established.
   - Statements carry `statement_start_date`, `statement_end_date` and `sent_on` for every account kind. Lithic's statements are credit statements, and Regulation E's 60-day window runs from when the institution sends the statement.
   - There is no pagination envelope.
+  - Each answer carries only the fields a named consumer reads, so a dispute does not carry every field Lithic's dispute has, and an account's `kind`, `holder_name` and `opened_on` are the bank's own fields.
   - The request has no `effective_date`, and the bank answers 400 to a body that carries one. The bank sets the posting date itself: its New York calendar date, in the column default `(now() AT TIME ZONE 'America/New_York')::date`, whatever the session's time zone.
 - **The answer to a post is Lithic's `management_operation_transaction`.**
   - It carries the 14 fields Lithic's schema requires once its `allOf` and `$ref` are resolved, `events` among them, and the optional `external_resource`. Lithic's schema gives several of them a type only, so the bank states their values and takes each value from Lithic's own definition of the same field elsewhere:
@@ -41,7 +45,7 @@ An approved provisional credit has to post to the customer's account exactly onc
   - Answers:
     - **404** when no approved action carries the token, or the policy or a key refuses the post. That includes an approved payload the bank cannot post: a null, missing or malformed dispute, read with `pg_input_is_valid` so no error is raised, or a dispute on another account.
     - **400** for a malformed body, and for a second provisional credit on one dispute, matched by the constraint's name.
-    - **422** for a replay of a posted token with another account or amount, Lithic's documented answer to a repeated idempotency key with a modified body (docs.lithic.com/docs/idempotent-requests). Management operations' `token` is a body field, not that header.
+    - **422** for a replay of a posted token with another account or amount, Lithic's documented answer to a repeated idempotency key with a modified body (docs.lithic.com/docs/idempotent-requests). Management operations' `token` is a body field, not Lithic's `Idempotency-Key` header.
     - **200** for an identical replay, with the same body as the first post.
   - The 400 answer leaves out each error's `input` and `ctx`.
 - **Revision 0006, forward-only on 0005, in one transaction.**
@@ -63,7 +67,7 @@ An approved provisional credit has to post to the customer's account exactly onc
   - Its policies:
     - it sees an approval only with `decision = 'approve'`, and an action only when it carries such an approval;
     - `ledger_select` lets it read the ledger, which `ON CONFLICT DO NOTHING` needs.
-  - The ledger has row security enabled and forced. The four record tables have none: one role reads them all, and who may ask is decided by the MCP server's policy check before the bank is called.
+  - The ledger has row security enabled and forced. The four record tables have none: one role reads them all, and who may ask is to be decided by the MCP server's policy check before the bank is called, from step 12.
 - **The pool budget counts every process.** `check_pool_budget` sums 12 for the backend, 2 for the bank and 2 for a corpus load, which signs in as the same login. That is 16 against the login's `CONNECTION LIMIT` of 16, checked in every pool builder.
 - **The seed.**
   - `python -m dispute_casework.bank_build` writes `src/dispute_casework/bank/seed.json` from Faker 40.63.0 (`en_US`, seed 909), pinned exactly in the dev group; the image installs no dependency group.
@@ -72,7 +76,7 @@ An approved provisional credit has to post to the customer's account exactly onc
     - a notice on day 60 and on day 61 after the statement is sent;
     - a transfer 14 days after the account's opening deposit;
     - ten business days across Saturday 2026-07-04 and across the year end.
-  - The foreign, Puerto Rico and new-account disputes are ATM transfers. Comment 11(c)(3)-1 extends the deadlines for every debit card transaction at a point of sale and not for an ATM, so a card scenario would mask the state and first-deposit rules.
+  - The foreign, Puerto Rico and new-account disputes are ATM transfers. Comment 11(c)(3)-1 extends the deadlines for debit card transactions, and not for a transaction at an ATM, so a card scenario would mask the state and first-deposit rules.
   - `python -m dispute_casework.bank_seed` loads the file as `bank_owner` in one transaction and refuses a bank that already holds rows.
 - **The key.**
   - Every route requires the `Authorization` key, Lithic's scheme, compared with `secrets.compare_digest`. Its declaration on the application means no route is exempt, and the application serves no schema or docs route.
@@ -91,7 +95,7 @@ An approved provisional credit has to post to the customer's account exactly onc
 
 ## What it does
 
-An approved provisional credit posts once, with exactly the approved payload, and its answer is sent only after the commit. A replay of the same post answers the first entry. A post the approver did not approve, or one that differs from the approval, writes nothing, refused by the database for any statement sent as `bank_rw`, whatever the bank's code does. The bank serves its records in Lithic's shape to whoever holds the key.
+An approved provisional credit posts once, with exactly the approved payload, and its answer is sent only after the commit. A replay of the same post answers the first entry. A post without an `approve` approval row for its action, or one that differs from the approved payload, writes nothing, refused by the database for any statement sent as `bank_rw`, whatever the bank's code does. The bank serves its records in Lithic's shape to whoever holds the key.
 
 ## What it changed and what it costs
 
@@ -106,14 +110,17 @@ An approved provisional credit posts once, with exactly the approved payload, an
   - Any connection of the login can `SET ROLE app_rw`, set the session's principal and roles (an approver together with a restricted viewer, for one), write an approval, then `SET ROLE bank_rw` and post a credit for it.
   - The ledger policy binds the post to an approval row, not to a verified approver.
   - A second login inside the same Container App would not isolate it, because the containers share their identities (ADR 0010).
-  - The bank moves to its own Container App with its own managed identity and database login holding `bank_rw` at step 18, decided on Nov 29, 2026. Steps 11 and 15 add the policy engine and the approval route, which bind an approval to a verified user.
+  - The bank moves to its own Container App with its own managed identity and database login holding `bank_rw` at step 18, decided on Nov 29, 2026. That removes the main login's `SET ROLE bank_rw`. It does not stop code running in the main replica from writing an approval row through `app_rw`, whose settings are a convention the policies trust (ADR 0010), and having the MCP server, which holds the key, post it.
+  - Steps 11 and 15 add the policy engine and the approval route, which bind an approval to a verified user.
 - **The owner limit.**
   - The administrators group holds `bank_owner`, so it can turn the ledger's FORCE ROW LEVEL SECURITY off. On Azure it did so inside a transaction that was rolled back.
   - "Tamper-resistant by grants" holds against the application's login, not against the administrators group.
 - **No room is left in the budget.** Step 12 must resize a pool or raise the login's limit before it adds the MCP server's pool.
 - **Payload containment admits extra keys and a JSON float amount** until steps 14 and 15 type the payload.
 - **A modified replay that races the first post's commit answers 404,** not 422, because the policy refuses it before the first entry is visible. Lithic documents a sequential answer or 409 for concurrent requests.
-- **The record tables carry no row security,** so the bank's key, and the policy check before it, are what limit who reads them.
+- **The record tables carry no row security,** so until the MCP server's policy check at step 12 the key alone limits who reads them.
+- **The amount is not capped at the disputed amount.** A credit may include interest (1005.11(c)(2)(i), "including interest where applicable"), so the amount is the approver's.
+- **The insert policy checks no action or case status.** Whether it also requires an approved action status is decided with the status changes at step 15.
 
 ## Why it over the alternatives
 
@@ -123,3 +130,5 @@ An approved provisional credit posts once, with exactly the approved payload, an
 - **One login now over a separate bank login now.** A second login in the same Container App would not isolate the bank, because the containers share their identities. The bank's own app, identity and login come with its deployment at step 18.
 - **The start-up budget check over Azure's built-in PgBouncer.** Microsoft Learn: "The PgBouncer feature currently doesn't support the Burstable server compute tier", and the server is Burstable B1ms.
 - **422 over 404 for a modified replay.** 404 would answer a posted token as if no approved action matched. 422 is Lithic's documented answer when a repeated key carries another body.
+- **A shared key over an Entra client-credentials token, signed requests, mTLS on localhost or the network alone.** The Main identity is available to every main container, so its token proves the app, not the MCP server. Signatures add signing code for integrity the database already binds. mTLS on localhost showed no gain over the key, and the network alone does not stop the backend.
+- **Faker for the seed, generated once and committed.** No generator writes related records from fixed scenarios within fixed date bounds, so the scenarios are the project's own and Faker fills in the rest. A committed file keeps every run on the same records, whatever Faker or Python release is installed.
