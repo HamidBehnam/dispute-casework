@@ -37,16 +37,17 @@ An approved provisional credit has to post to the customer's account exactly onc
 - **The write runs in one transaction, committed before the answer is sent.**
   - The transaction dependency is declared with FastAPI's `scope="function"`, which ends it before the response goes out, so a failed commit answers 500, never 200.
   - In order, the write:
-    - takes a transaction-level advisory lock on the token (`pg_advisory_xact_lock`), released at the commit, so posts of one token run one after another;
+    - takes a transaction-level advisory lock on the token's first eight bytes (`pg_advisory_xact_lock`), released at the commit, so posts of one token run one after another;
     - reads the approved action's dispute;
     - reads any ledger entry already under the token;
     - otherwise inserts `ON CONFLICT DO NOTHING` as `bank_rw`, which with no conflict target absorbs a conflict with any unique index;
+    - when the insert returns no row, reads the token's entry again, since a statement that took no token lock may have posted it;
     - compares the entry with the request.
   - A post that races another of its token is therefore answered as if it came second, which is the first of the two answers Lithic documents for concurrent requests: "as if the requests happened sequentially".
   - The insert passes only under the ledger's policy: an approved action whose ID is the token, and whose payload contains the posted kind, account, dispute and amount.
   - Answers:
     - **404** when no approved action carries the token, or the policy or a key refuses the post. That includes an approved payload the bank cannot post: a null, missing or malformed dispute, read with `pg_input_is_valid` so no error is raised, or a dispute on another account.
-    - **400** for a malformed body, and for a second provisional credit on one dispute: the insert returns no row, which under the token's lock can only be another action's credit on that dispute.
+    - **400** for a malformed body, and for a second provisional credit on one dispute: the insert returns no row and the token still has no entry, so the conflict was another action's credit on that dispute.
     - **422** for a replay of a posted token with another account or amount, racing the first post or after it, Lithic's documented answer to a repeated idempotency key with a modified body (docs.lithic.com/docs/idempotent-requests). Management operations' `token` is a body field, not Lithic's `Idempotency-Key` header.
     - **200** for an identical replay, racing the first post or after it, with the same body as the first post.
   - The 400 answer leaves out each error's `input` and `ctx`.
@@ -68,7 +69,7 @@ An approved provisional credit has to post to the customer's account exactly onc
   - No role the login can set holds UPDATE, DELETE or TRUNCATE on a bank table.
   - Its policies:
     - it sees an approval only with `decision = 'approve'`, and an action only when it carries such an approval;
-    - `ledger_select` lets it read the ledger, which the read by token needs.
+    - `ledger_select` lets it read the ledger, which the reads by token and the insert's `RETURNING` need.
   - The ledger has row security enabled and forced. The four record tables have none: one role reads them all, and who may ask is to be decided by the MCP server's policy check before the bank is called, from step 12.
 - **The pool budget counts every process.** `check_pool_budget` sums 12 for the backend, 2 for the bank and 2 for a corpus load, which signs in as the same login. That is 16 against the login's `CONNECTION LIMIT` of 16, checked in every pool builder.
 - **The seed.**
@@ -125,7 +126,7 @@ An approved provisional credit posts once, with exactly the approved payload, an
 
 ## Why it over the alternatives
 
-- **A service of the project's own over a hosted issuer sandbox as the system of record.** Evals and CI need a deterministic offline backend, and the sandbox terms are unclear. The design also excludes Apache Fineract, and records no reason for it. Fineract's own documentation describes a core banking system for client data, loan and savings portfolios and accounting, and places the connection to card networks in a surrounding payment hub.
+- **A service of the project's own over a hosted issuer sandbox as the system of record.** Evals and CI need a deterministic offline backend, and the sandbox terms are unclear. The design also excludes Apache Fineract, and records no reason for it. Fineract's own documentation describes a core banking system for client data, loan and savings portfolios and accounting, and places the connection to card networks in a surrounding payment hub (fineract.apache.org and fineract.apache.org/docs/current, read Nov 30, 2026).
 - **Lithic's shape over Marqeta's `/cases`.** Marqeta's Reg E case is the most specific, but its Reg E guide has no idempotency statement. Lithic's provisional-credit write takes a client token that "will serve as an idempotency token", which is exactly the action ID as idempotency key. The idempotency of no other candidate's provisional-credit write was established.
 - **A forced row-security insert policy over a composite foreign key to an approved approval.** A key from the ledger to `app.approvals (action_id, decision)` binds the approval but not the payload, so another account, dispute or amount would post, and it needs `REFERENCES` from `bank_owner` on app columns. The policy binds all four inside the bank's own write transaction, against every role the login can set.
 - **One login now over a separate bank login now.** A second login in the same Container App would not isolate the bank, because the containers share their identities. The bank's own app, identity and login come with its deployment at step 18.
