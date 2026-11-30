@@ -1581,7 +1581,7 @@
     {
       "account_id": "b1921fc1-212a-4ee8-a8a9-d081e20f03fe",
       "amount": -58189,
-      "channel": "card",
+      "channel": "atm",
       "descriptor": "HOWELL-BARRERA",
       "merchant_country": "MEX",
       "posted_on": "2026-08-05",
@@ -1653,7 +1653,7 @@
     {
       "account_id": "bad36762-2c47-4124-b411-4ab0bbcd7ab8",
       "amount": -80080,
-      "channel": "card",
+      "channel": "atm",
       "descriptor": "LANE INC",
       "merchant_country": "PRI",
       "posted_on": "2026-08-18",
@@ -1725,7 +1725,7 @@
     {
       "account_id": "c1ac0a74-9e1f-4f77-a170-146602cec552",
       "amount": -76765,
-      "channel": "card",
+      "channel": "atm",
       "descriptor": "THOMAS-GILLESPIE",
       "merchant_country": "USA",
       "posted_on": "2026-09-15",
