@@ -51,13 +51,13 @@ SEEDED_KEY = "seeded-approval"
 OTHER_KEY = "other-approval"
 
 APP_TABLES = ["app.cases", "app.actions", "app.approvals", "app.audit_events"]
-BANK_TABLES = [
+RECORD_TABLES = [
     "bank.accounts",
     "bank.transactions",
     "bank.statements",
     "bank.disputes",
-    "bank.ledger_entries",
 ]
+BANK_TABLES = [*RECORD_TABLES, "bank.ledger_entries"]
 BANK_READS = {
     "app.actions": {"action_id", "payload"},
     "app.approvals": {"action_id", "decision"},
@@ -247,7 +247,7 @@ def test_bank_rw_holds_exactly_its_grants(database: DatabaseSettings) -> None:
             assert connection.execute(
                 "SELECT has_schema_privilege('bank_rw', %s, 'USAGE')", (schema,)
             ).fetchone() == (True,)
-        for table in BANK_TABLES[:-1]:
+        for table in RECORD_TABLES:
             assert privileges(connection, "bank_rw", table) == {"SELECT"}
         assert privileges(connection, "bank_rw", "bank.ledger_entries") == {
             "SELECT",
