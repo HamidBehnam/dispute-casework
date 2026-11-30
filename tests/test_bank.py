@@ -627,6 +627,18 @@ def test_the_read_routes_answer_from_the_seed(client: TestClient) -> None:
     assert dispute.json()["amounts"] == {"cardholder": {"provisional": 0}}
 
 
+def test_a_dispute_names_its_transaction_as_lithic_nests_it(client: TestClient) -> None:
+    answer = client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=KEYED)
+    assert answer.json() == {
+        "token": DISPUTE["dispute_id"],
+        "account_token": DISPUTE["account_id"],
+        "transaction": {"token": DISPUTE["transaction_id"]},
+        "amount": DISPUTE["amount"],
+        "notice_received_on": DISPUTE["notice_received_on"],
+        "amounts": {"cardholder": {"provisional": 0}},
+    }
+
+
 @pytest.mark.parametrize(
     "path",
     [
