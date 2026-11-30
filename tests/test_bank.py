@@ -283,6 +283,27 @@ def test_a_dispute_names_a_transaction_on_its_own_account(
         )
 
 
+def test_a_ledger_entry_is_dated_by_new_york_whatever_the_session_zone(
+    database: DatabaseSettings, superuser: DatabaseSettings
+) -> None:
+    """Kiritimati is 18 or 19 hours ahead of New York and Pago Pago 6 or 7
+    behind, so at any hour one of the two sessions is on another date."""
+    for zone, dispute in (
+        ("Pacific/Kiritimati", DISPUTE),
+        ("Pacific/Pago_Pago", OTHER_DISPUTE),
+    ):
+        token = action(superuser, credit(dispute))
+        with as_bank(database) as connection:
+            connection.execute(f"SET TimeZone = '{zone}'")
+            post(connection, token, credit(dispute))
+            dated = connection.execute(
+                "SELECT effective_on = (now() AT TIME ZONE 'America/New_York')::date"
+                " FROM bank.ledger_entries WHERE idempotency_key = %s",
+                (token,),
+            ).fetchone()
+        assert dated == (True,), zone
+
+
 def waits_on_a_lock(superuser: DatabaseSettings, pid: int) -> bool:
     """Whether the backend is blocked on a lock within five seconds."""
     deadline = time.monotonic() + 5
