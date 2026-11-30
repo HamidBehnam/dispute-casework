@@ -178,7 +178,7 @@ def upgrade(
         postgresql_where=sa.text("event_type = 'PROVISIONAL_CREDIT'"),
     )
 
-    for table in BANK_TABLES[:-1]:
+    for table in ("accounts", "transactions", "statements", "disputes"):
         op.execute(f"ALTER TABLE bank.{table} OWNER TO bank_owner")
     op.execute("ALTER TABLE bank.ledger_entries ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE bank.ledger_entries FORCE ROW LEVEL SECURITY")
