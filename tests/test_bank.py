@@ -5,10 +5,10 @@ import asyncio
 import json
 import logging
 import secrets
-import threading
 import time
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import Any
 
@@ -282,40 +282,46 @@ def test_a_dispute_names_a_transaction_on_its_own_account(
         )
 
 
+def waits_on_a_lock(superuser: DatabaseSettings, pid: int) -> bool:
+    """Whether the backend is blocked on a lock within five seconds."""
+    deadline = time.monotonic() + 5
+    with connect(superuser, autocommit=True) as connection:
+        while time.monotonic() < deadline:
+            row = connection.execute(
+                "SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s", (pid,)
+            ).fetchone()
+            if row == ("Lock",):
+                return True
+            time.sleep(0.05)
+    return False
+
+
 def test_two_concurrent_posts_of_one_action_write_one_row(
     database: DatabaseSettings, superuser: DatabaseSettings
 ) -> None:
+    """The second post waits on the first's uncommitted key, then writes nothing.
+
+    The first connection is the innermost context, so on any failure it rolls
+    back first and releases the second post before anything waits on it.
+    """
     token = action(superuser, credit(DISPUTE))
-    first_posted = threading.Event()
-    outcome: dict[str, float] = {}
-
-    def first() -> None:
-        with as_bank(database) as connection:
-            outcome["first"] = post(connection, token, credit(DISPUTE))
-            first_posted.set()
-            time.sleep(0.5)
-            connection.commit()
-
-    def second() -> None:
-        first_posted.wait()
-        started = time.monotonic()
-        with as_bank(database) as connection:
-            outcome["second"] = post(connection, token, credit(DISPUTE))
-            outcome["waited"] = time.monotonic() - started
-            connection.commit()
-
-    threads = [threading.Thread(target=first), threading.Thread(target=second)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        as_bank(database) as second,
+        as_bank(database) as first,
+    ):
+        assert post(first, token, credit(DISPUTE)) == 1
+        blocked = executor.submit(post, second, token, credit(DISPUTE))
+        assert waits_on_a_lock(superuser, second.info.backend_pid)
+        first.commit()
+        assert blocked.result(timeout=10) == 0
+        second.commit()
     with connect(superuser) as connection:
         rows = connection.execute(
             "SELECT count(*) FROM bank.ledger_entries WHERE idempotency_key = %s",
             (token,),
         ).fetchone()
-    assert (outcome["first"], outcome["second"], rows) == (1, 0, (1,))
-    assert outcome["waited"] >= 0.3
+    assert rows == (1,)
 
 
 def test_the_seed_file_is_what_the_generator_writes() -> None:
