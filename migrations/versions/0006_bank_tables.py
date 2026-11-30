@@ -129,7 +129,7 @@ def upgrade(
         schema="bank",
     )
     op.add_column("ledger_entries", cents("amount"), schema="bank")
-    # The bank's posting date is its own business date, not the session's.
+    # The bank's posting date is its New York calendar date, not the session's.
     op.add_column(
         "ledger_entries",
         sa.Column(
