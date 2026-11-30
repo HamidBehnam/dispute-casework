@@ -27,6 +27,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dispute_casework.database import DatabaseSettings, bank_pool
 
 BANK_API_KEY_MIN_LENGTH = 32
+ONE_CREDIT_PER_DISPUTE = "one_provisional_credit_per_dispute"
 
 ACCOUNT = (
     "SELECT account_id AS token, kind, holder_name, opened_on"
@@ -54,7 +55,8 @@ DISPUTE = (
     " WHERE d.dispute_id = %s GROUP BY d.dispute_id"
 )
 APPROVED_DISPUTE = (
-    "SELECT payload->>'dispute_id' AS dispute_id FROM app.actions WHERE action_id = %s"
+    "SELECT (payload->>'dispute_id')::uuid AS dispute_id FROM app.actions"
+    " WHERE action_id = %s AND pg_input_is_valid(payload->>'dispute_id', 'uuid')"
 )
 ENTRY_COLUMNS = (
     "idempotency_key AS token, account_id AS financial_account_token,"
@@ -253,14 +255,18 @@ def create_app() -> FastAPI:
                     "amount": operation.amount,
                 },
             )
-        except psycopg.errors.InsufficientPrivilege as refused:
-            # The ledger's policy: the post is not the approved action's payload.
+        except (
+            psycopg.errors.InsufficientPrivilege,
+            psycopg.errors.ForeignKeyViolation,
+        ) as refused:
+            # The ledger's policy refused a post that is not the approved payload,
+            # or the approved payload names a dispute on another account.
             raise HTTPException(status_code=404) from refused
-        except psycopg.errors.IntegrityError as refused:
+        except psycopg.errors.UniqueViolation as refused:
+            if refused.diag.constraint_name != ONE_CREDIT_PER_DISPUTE:
+                raise
             raise HTTPException(
-                status_code=400,
-                detail="refused by the bank's records: one provisional credit per"
-                " dispute, on the dispute's own account",
+                status_code=400, detail="one provisional credit per dispute"
             ) from refused
         entry = await cursor.fetchone() or await one(database, POSTED, operation.token)
         return ManagementOperation.model_validate(entry)
