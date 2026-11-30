@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import date
 from typing import Any
 
 import psycopg
@@ -326,6 +327,24 @@ def test_two_concurrent_posts_of_one_action_write_one_row(
 
 def test_the_seed_file_is_what_the_generator_writes() -> None:
     assert bank_build.render() == bank_seed.SEED_FILE.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("table", list(bank_seed.COLUMNS))
+def test_the_loader_writes_every_seed_row_as_it_is(
+    superuser: DatabaseSettings, table: str
+) -> None:
+    """Each seed row is in its table with every column as the file has it."""
+    columns = bank_seed.COLUMNS[table]
+    with connect(superuser) as connection:
+        rows = connection.execute(
+            f"SELECT {', '.join(columns)} FROM bank.{table}"
+        ).fetchall()
+    loaded = {
+        tuple(v.isoformat() if isinstance(v, date) else str(v) for v in row)
+        for row in rows
+    }
+    seeded = {tuple(str(row[column]) for column in columns) for row in SEED[table]}
+    assert seeded <= loaded
 
 
 def test_the_loader_refuses_a_bank_that_holds_rows(runner: DatabaseSettings) -> None:
