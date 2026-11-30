@@ -807,10 +807,49 @@ def test_a_second_credit_on_a_dispute_answers_400(
     client: TestClient, superuser: DatabaseSettings
 ) -> None:
     first, second = (action(superuser, credit(DISPUTE)) for _ in range(2))
-    for token, expected in ((first, 200), (second, 400)):
-        body = operation(token, credit(DISPUTE))
-        answer = client.post("/v1/management_operations", json=body, headers=KEYED)
-        assert answer.status_code == expected
+    answers = [
+        client.post(
+            "/v1/management_operations",
+            json=operation(token, credit(DISPUTE)),
+            headers=KEYED,
+        )
+        for token in (first, second)
+    ]
+    assert [answer.status_code for answer in answers] == [200, 400]
+    assert answers[1].json() == {"detail": "one provisional credit per dispute"}
+
+
+WITHOUT_DISPUTE = {
+    key: value for key, value in credit(DISPUTE).items() if key != "dispute_id"
+}
+
+
+@pytest.mark.parametrize(
+    "approved",
+    [
+        credit(DISPUTE, dispute_id=None),
+        WITHOUT_DISPUTE,
+        credit(DISPUTE, dispute_id="not-a-uuid"),
+        credit(DISPUTE, account_id=None),
+        credit(DISPUTE, dispute_id=OTHER_DISPUTE["dispute_id"]),
+    ],
+    ids=[
+        "null-dispute",
+        "no-dispute",
+        "dispute-not-a-uuid",
+        "null-account",
+        "dispute-on-another-account",
+    ],
+)
+def test_an_approved_payload_the_bank_cannot_post_answers_404(
+    client: TestClient, superuser: DatabaseSettings, approved: dict[str, Any]
+) -> None:
+    """The post carries the dispute's own account and amount, so only the
+    approved payload's own defect stands in the way."""
+    token = action(superuser, approved)
+    body = operation(token, credit(DISPUTE))
+    answer = client.post("/v1/management_operations", json=body, headers=KEYED)
+    assert answer.status_code == 404
 
 
 def test_the_key_is_never_logged_or_answered(
