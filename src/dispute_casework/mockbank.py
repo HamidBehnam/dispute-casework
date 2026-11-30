@@ -188,12 +188,17 @@ def create_app() -> FastAPI:
         dependencies=[Depends(require_key)], openapi_url=None, lifespan=lifespan
     )
 
-    # Lithic answers a malformed request with 400.
+    # Lithic answers a malformed request with 400. The rejected input is left
+    # out: it is the caller's own, and a NaN in it cannot be written as JSON.
     @app.exception_handler(RequestValidationError)
     async def bad_request(
         request: Request, error: RequestValidationError
     ) -> JSONResponse:
-        return JSONResponse(status_code=400, content={"detail": error.errors()})
+        errors = [
+            {key: value for key, value in each.items() if key not in ("input", "ctx")}
+            for each in error.errors()
+        ]
+        return JSONResponse(status_code=400, content={"detail": errors})
 
     @app.get("/v1/financial_accounts/{financial_account_token}")
     async def account(financial_account_token: UUID, database: Database) -> Account:
