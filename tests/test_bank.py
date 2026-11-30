@@ -662,19 +662,121 @@ def test_a_post_answers_200_and_a_replay_the_same_body(
     replay = client.post("/v1/management_operations", json=body, headers=KEYED)
     assert first.status_code == replay.status_code == 200
     assert first.json() == replay.json()
-    assert first.json() | {"created": None, "effective_date": None} == {
-        "token": str(token),
-        "category": "MANAGEMENT_DISPUTE",
-        "event_type": "PROVISIONAL_CREDIT",
-        "direction": "CREDIT",
-        "financial_account_token": DISPUTE["account_id"],
-        "dispute_token": DISPUTE["dispute_id"],
-        "amount": DISPUTE["amount"],
-        "created": None,
-        "effective_date": None,
-    }
+    answer = first.json()
+    (event,) = answer["events"]
+    assert (
+        answer["token"],
+        answer["financial_account_token"],
+        answer["external_resource"]["external_resource_token"],
+        answer["settled_amount"],
+        event["type"],
+        event["amount"],
+    ) == (
+        str(token),
+        DISPUTE["account_id"],
+        DISPUTE["dispute_id"],
+        DISPUTE["amount"],
+        "PROVISIONAL_CREDIT",
+        DISPUTE["amount"],
+    )
     dispute = client.get(f"/v2/disputes/{DISPUTE['dispute_id']}", headers=KEYED)
     assert dispute.json()["amounts"]["cardholder"]["provisional"] == DISPUTE["amount"]
+
+
+def posted_credit(client: TestClient, superuser: DatabaseSettings) -> dict[str, Any]:
+    token = action(superuser, credit(DISPUTE))
+    answer = client.post(
+        "/v1/management_operations",
+        json=operation(token, credit(DISPUTE)),
+        headers=KEYED,
+    )
+    assert answer.status_code == 200
+    body: dict[str, Any] = answer.json()
+    return body
+
+
+def test_a_posted_credit_has_lithic_management_operation_fields(
+    client: TestClient, superuser: DatabaseSettings
+) -> None:
+    """S1's required fields of management_operation_transaction and of its
+    event, plus external_resource; no optional field is sent."""
+    answer = posted_credit(client, superuser)
+    assert answer.keys() == {
+        "token",
+        "family",
+        "category",
+        "direction",
+        "status",
+        "result",
+        "currency",
+        "financial_account_token",
+        "settled_amount",
+        "pending_amount",
+        "events",
+        "external_resource",
+        "transaction_series",
+        "created",
+        "updated",
+    }
+    (event,) = answer["events"]
+    assert event.keys() == {
+        "token",
+        "type",
+        "amount",
+        "result",
+        "detailed_results",
+        "memo",
+        "effective_date",
+        "created",
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("family", "MANAGEMENT_OPERATION"),
+        ("status", "SETTLED"),
+        ("result", "APPROVED"),
+        ("currency", "USD"),
+        ("pending_amount", 0),
+        ("transaction_series", None),
+        (
+            "external_resource",
+            {
+                "external_resource_type": "DISPUTE",
+                "external_resource_token": DISPUTE["dispute_id"],
+            },
+        ),
+    ],
+)
+def test_a_posted_credit_states_each_value(
+    client: TestClient, superuser: DatabaseSettings, field: str, expected: Any
+) -> None:
+    assert posted_credit(client, superuser)[field] == expected
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        ("result", "APPROVED"),
+        ("detailed_results", ["APPROVED"]),
+        ("memo", "PROVISIONAL CREDIT"),
+    ],
+)
+def test_a_posted_credit_event_states_each_value(
+    client: TestClient, superuser: DatabaseSettings, field: str, expected: Any
+) -> None:
+    (event,) = posted_credit(client, superuser)["events"]
+    assert event[field] == expected
+
+
+def test_a_posted_credit_event_token_is_derived_from_the_operation_token(
+    client: TestClient, superuser: DatabaseSettings
+) -> None:
+    answer = posted_credit(client, superuser)
+    (event,) = answer["events"]
+    derived = uuid.uuid5(mockbank.EVENT_TOKEN_NAMESPACE, answer["token"])
+    assert event["token"] == str(derived) != answer["token"]
 
 
 def test_a_post_that_fails_after_its_insert_writes_nothing(

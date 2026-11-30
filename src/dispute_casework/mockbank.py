@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Security
@@ -28,6 +28,9 @@ from dispute_casework.database import DatabaseSettings, bank_pool
 
 BANK_API_KEY_MIN_LENGTH = 32
 ONE_CREDIT_PER_DISPUTE = "one_provisional_credit_per_dispute"
+# A management operation's event gets its own token, derived from the
+# operation's, so it is distinct from it and the same on every replay.
+EVENT_TOKEN_NAMESPACE = UUID("0ef67dce-d531-4101-a889-529a0a551127")
 
 ACCOUNT = (
     "SELECT account_id AS token, kind, holder_name, opened_on"
@@ -146,16 +149,45 @@ class ManagementOperationRequest(BaseModel):
     amount: int = Field(ge=1, strict=True)
 
 
-class ManagementOperation(BaseModel):
+class ManagementOperationEvent(BaseModel):
     token: UUID
-    category: Literal["MANAGEMENT_DISPUTE"] = "MANAGEMENT_DISPUTE"
-    event_type: str
-    direction: Literal["CREDIT"] = "CREDIT"
-    financial_account_token: UUID
-    dispute_token: UUID
+    type: Literal["PROVISIONAL_CREDIT"]
     amount: int
+    result: Literal["APPROVED"] = "APPROVED"
+    detailed_results: list[Literal["APPROVED"]] = ["APPROVED"]
+    memo: Literal["PROVISIONAL CREDIT"] = "PROVISIONAL CREDIT"
     effective_date: date
     created: datetime
+
+
+class ExternalResource(BaseModel):
+    external_resource_type: Literal["DISPUTE"] = "DISPUTE"
+    external_resource_token: UUID
+
+
+class ManagementOperation(BaseModel):
+    """Lithic's management_operation_transaction (API version 2026-07-01).
+
+    A provisional credit posts in one transaction and has no pending phase, so
+    it is SETTLED with its whole amount settled. The bank's amounts are US
+    dollar cents.
+    """
+
+    token: UUID
+    family: Literal["MANAGEMENT_OPERATION"] = "MANAGEMENT_OPERATION"
+    category: Literal["MANAGEMENT_DISPUTE"] = "MANAGEMENT_DISPUTE"
+    direction: Literal["CREDIT"] = "CREDIT"
+    status: Literal["SETTLED"] = "SETTLED"
+    result: Literal["APPROVED"] = "APPROVED"
+    currency: Literal["USD"] = "USD"
+    financial_account_token: UUID
+    settled_amount: int
+    pending_amount: Literal[0] = 0
+    events: list[ManagementOperationEvent]
+    external_resource: ExternalResource
+    transaction_series: None = None
+    created: datetime
+    updated: datetime
 
 
 Connection = AsyncConnection[DictRow]
@@ -288,6 +320,26 @@ def create_app() -> FastAPI:
             raise HTTPException(
                 status_code=422, detail="the token was posted with other fields"
             )
-        return ManagementOperation.model_validate(entry)
+        return ManagementOperation.model_validate(
+            {
+                "token": entry["token"],
+                "financial_account_token": entry["financial_account_token"],
+                "settled_amount": entry["amount"],
+                "events": [
+                    {
+                        "token": uuid5(EVENT_TOKEN_NAMESPACE, str(entry["token"])),
+                        "type": entry["event_type"],
+                        "amount": entry["amount"],
+                        "effective_date": entry["effective_date"],
+                        "created": entry["created"],
+                    }
+                ],
+                "external_resource": {
+                    "external_resource_token": entry["dispute_token"]
+                },
+                "created": entry["created"],
+                "updated": entry["created"],
+            }
+        )
 
     return app
