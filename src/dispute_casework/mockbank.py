@@ -303,6 +303,11 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=404) from refused
             entry = await cursor.fetchone()
             if entry is None:
+                # A statement that took no token lock posted the token since
+                # the read above.
+                posted = await database.execute(POSTED, (operation.token,))
+                entry = await posted.fetchone()
+            if entry is None:
                 # The insert met another action's credit on the same dispute.
                 raise HTTPException(
                     status_code=400, detail="one provisional credit per dispute"
