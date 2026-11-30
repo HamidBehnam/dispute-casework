@@ -546,6 +546,34 @@ def test_a_post_answers_200_and_a_replay_the_same_body(
     assert dispute.json()["amounts"]["cardholder"]["provisional"] == DISPUTE["amount"]
 
 
+def test_a_post_that_fails_after_its_insert_writes_nothing(
+    database: DatabaseSettings,
+    superuser: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The read, the insert and the answer share one transaction."""
+
+    def fail(entry: Any) -> mockbank.ManagementOperation:
+        raise RuntimeError("the answer could not be built")
+
+    monkeypatch.setattr(mockbank.ManagementOperation, "model_validate", fail)
+    monkeypatch.setenv("DATABASE_URL", database.url.get_secret_value())
+    monkeypatch.setenv("BANK_API_KEY", KEY)
+    token = action(superuser, credit(DISPUTE))
+    with TestClient(mockbank.create_app(), raise_server_exceptions=False) as client:
+        answer = client.post(
+            "/v1/management_operations",
+            json=operation(token, credit(DISPUTE)),
+            headers=KEYED,
+        )
+    with connect(superuser) as connection:
+        rows = connection.execute(
+            "SELECT count(*) FROM bank.ledger_entries WHERE idempotency_key = %s",
+            (token,),
+        ).fetchone()
+    assert (answer.status_code, rows) == (500, (0,))
+
+
 @pytest.fixture
 def commit_fails(superuser: DatabaseSettings) -> Iterator[None]:
     """A deferred trigger that refuses every ledger insert when it commits."""
