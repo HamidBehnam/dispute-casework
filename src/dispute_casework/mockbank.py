@@ -174,7 +174,9 @@ def create_app() -> FastAPI:
         async with pool.connection() as connection, connection.transaction():
             yield connection
 
-    Database = Annotated[Connection, Depends(connection)]
+    # Function scope ends the transaction before the response is sent, so an
+    # answer is never given for a write that fails to commit.
+    Database = Annotated[Connection, Depends(connection, scope="function")]
 
     async def one(database: Connection, query: str, *parameters: Any) -> DictRow:
         row = await (await database.execute(query, parameters)).fetchone()
