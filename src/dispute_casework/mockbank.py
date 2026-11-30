@@ -4,7 +4,7 @@ one write, the provisional credit of an approved action.
 Every route requires the key the MCP server holds. The write runs in one
 transaction as bank_rw, whose policies show it only approved actions and let a
 ledger row in only for an approved action with exactly that action's payload,
-so the database refuses any other post whatever this code does.
+so the database refuses any other post for any statement sent as bank_rw.
 """
 
 import secrets
