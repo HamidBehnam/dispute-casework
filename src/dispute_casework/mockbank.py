@@ -110,10 +110,14 @@ class DisputeAmounts(BaseModel):
     cardholder: CardholderAmounts
 
 
+class DisputedTransaction(BaseModel):
+    token: UUID
+
+
 class Dispute(BaseModel):
     token: UUID
     account_token: UUID
-    transaction_token: UUID
+    transaction: DisputedTransaction
     amount: int
     notice_received_on: date
     amounts: DisputeAmounts
@@ -228,8 +232,11 @@ def create_app() -> FastAPI:
     @app.get("/v2/disputes/{dispute_token}")
     async def dispute(dispute_token: UUID, database: Database) -> Dispute:
         row = await one(database, DISPUTE, dispute_token)
+        transaction = {"token": row.pop("transaction_token")}
         provisional = {"cardholder": {"provisional": row.pop("provisional")}}
-        return Dispute.model_validate(row | {"amounts": provisional})
+        return Dispute.model_validate(
+            row | {"transaction": transaction, "amounts": provisional}
+        )
 
     @app.post("/v1/management_operations")
     async def post_management_operation(
