@@ -27,7 +27,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dispute_casework.database import DatabaseSettings, bank_pool
 
 BANK_API_KEY_MIN_LENGTH = 32
-ONE_CREDIT_PER_DISPUTE = "one_provisional_credit_per_dispute"
 # A management operation's event gets its own token, derived from the
 # operation's, so it is distinct from it and the same on every replay.
 EVENT_TOKEN_NAMESPACE = UUID("0ef67dce-d531-4101-a889-529a0a551127")
@@ -70,9 +69,10 @@ POST = (
     "INSERT INTO bank.ledger_entries"
     " (idempotency_key, account_id, dispute_id, event_type, amount)"
     " VALUES (%(token)s, %(account)s, %(dispute)s, 'PROVISIONAL_CREDIT', %(amount)s)"
-    f" ON CONFLICT (idempotency_key) DO NOTHING RETURNING {ENTRY_COLUMNS}"
+    f" ON CONFLICT DO NOTHING RETURNING {ENTRY_COLUMNS}"
 )
 POSTED = f"SELECT {ENTRY_COLUMNS} FROM bank.ledger_entries WHERE idempotency_key = %s"
+TOKEN_LOCK = "SELECT pg_advisory_xact_lock(%s)"
 
 
 class BankSettings(BaseSettings):
@@ -276,6 +276,10 @@ def create_app() -> FastAPI:
     async def post_management_operation(
         operation: ManagementOperationRequest, database: Database
     ) -> ManagementOperation:
+        # Posts of one token run one after another, so a post that races
+        # another of its token is answered as if it came second.
+        token_key = int.from_bytes(operation.token.bytes[:8], signed=True)
+        await database.execute(TOKEN_LOCK, (token_key,))
         approved = await one(database, APPROVED_DISPUTE, operation.token)
         posted = await database.execute(POSTED, (operation.token,))
         entry = await posted.fetchone()
@@ -297,15 +301,12 @@ def create_app() -> FastAPI:
                 # The ledger's policy refused a post that is not the approved
                 # payload, or the approved payload names another account's dispute.
                 raise HTTPException(status_code=404) from refused
-            except psycopg.errors.UniqueViolation as refused:
-                if refused.diag.constraint_name != ONE_CREDIT_PER_DISPUTE:
-                    raise
+            entry = await cursor.fetchone()
+            if entry is None:
+                # The insert met another action's credit on the same dispute.
                 raise HTTPException(
                     status_code=400, detail="one provisional credit per dispute"
-                ) from refused
-            entry = await cursor.fetchone() or await one(
-                database, POSTED, operation.token
-            )
+                )
         replayed = (
             entry["financial_account_token"],
             entry["dispute_token"],
