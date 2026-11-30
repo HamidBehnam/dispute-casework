@@ -526,6 +526,47 @@ def test_a_post_racing_another_of_its_token_is_answered_as_if_second(
     assert rows == (1,)
 
 
+def test_a_post_answers_its_token_posted_by_a_statement_without_the_lock(
+    client: TestClient, database: DatabaseSettings, superuser: DatabaseSettings
+) -> None:
+    """A bank_rw statement that takes no token lock holds the token's entry
+    uncommitted; the post waits at its insert and, once that entry commits,
+    answers it.
+
+    The bank_rw connection is the innermost context, so on any failure it rolls
+    back first and the post is not left waiting.
+    """
+    token = action(superuser, credit(DISPUTE))
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        connect(superuser, autocommit=True) as watcher,
+        as_bank(database) as other,
+    ):
+        assert post(other, token, credit(DISPUTE)) == 1
+        sent = executor.submit(
+            client.post,
+            "/v1/management_operations",
+            json=operation(token, credit(DISPUTE)),
+            headers=KEYED,
+        )
+        deadline = time.monotonic() + 5
+        while (
+            watcher.execute(WAITING_ON_LOCKS).fetchone() != (1,)
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.05)
+        assert watcher.execute(WAITING_ON_LOCKS).fetchone() == (1,)
+        other.commit()
+        answer = sent.result(timeout=10)
+    assert answer.status_code == 200
+    with connect(superuser) as connection:
+        rows = connection.execute(
+            "SELECT count(*) FROM bank.ledger_entries WHERE idempotency_key = %s",
+            (token,),
+        ).fetchone()
+    assert rows == (1,)
+
+
 def test_the_seed_file_is_what_the_generator_writes() -> None:
     assert bank_build.render() == bank_seed.SEED_FILE.read_text(encoding="utf-8")
 
