@@ -37,16 +37,18 @@ An approved provisional credit has to post to the customer's account exactly onc
 - **The write runs in one transaction, committed before the answer is sent.**
   - The transaction dependency is declared with FastAPI's `scope="function"`, which ends it before the response goes out, so a failed commit answers 500, never 200.
   - In order, the write:
+    - takes a transaction-level advisory lock on the token (`pg_advisory_xact_lock`), released at the commit, so posts of one token run one after another;
     - reads the approved action's dispute;
     - reads any ledger entry already under the token;
-    - otherwise inserts `ON CONFLICT (idempotency_key) DO NOTHING` as `bank_rw`;
+    - otherwise inserts `ON CONFLICT DO NOTHING` as `bank_rw`, which with no conflict target absorbs a conflict with any unique index;
     - compares the entry with the request.
+  - A post that races another of its token is therefore answered as if it came second, which is the first of the two answers Lithic documents for concurrent requests: "as if the requests happened sequentially".
   - The insert passes only under the ledger's policy: an approved action whose ID is the token, and whose payload contains the posted kind, account, dispute and amount.
   - Answers:
     - **404** when no approved action carries the token, or the policy or a key refuses the post. That includes an approved payload the bank cannot post: a null, missing or malformed dispute, read with `pg_input_is_valid` so no error is raised, or a dispute on another account.
-    - **400** for a malformed body, and for a second provisional credit on one dispute, matched by the constraint's name.
-    - **422** for a replay of a posted token with another account or amount, Lithic's documented answer to a repeated idempotency key with a modified body (docs.lithic.com/docs/idempotent-requests). Management operations' `token` is a body field, not Lithic's `Idempotency-Key` header.
-    - **200** for an identical replay, with the same body as the first post.
+    - **400** for a malformed body, and for a second provisional credit on one dispute: the insert returns no row, which under the token's lock can only be another action's credit on that dispute.
+    - **422** for a replay of a posted token with another account or amount, racing the first post or after it, Lithic's documented answer to a repeated idempotency key with a modified body (docs.lithic.com/docs/idempotent-requests). Management operations' `token` is a body field, not Lithic's `Idempotency-Key` header.
+    - **200** for an identical replay, racing the first post or after it, with the same body as the first post.
   - The 400 answer leaves out each error's `input` and `ctx`.
 - **Revision 0006, forward-only on 0005, in one transaction.**
   - It creates `bank.accounts`, `transactions`, `statements` and `disputes`, owned by `bank_owner`, with their CHECKs and a statement date rule (`period_start <= period_end AND sent_on >= period_end`).
@@ -66,7 +68,7 @@ An approved provisional credit has to post to the customer's account exactly onc
   - No role the login can set holds UPDATE, DELETE or TRUNCATE on a bank table.
   - Its policies:
     - it sees an approval only with `decision = 'approve'`, and an action only when it carries such an approval;
-    - `ledger_select` lets it read the ledger, which `ON CONFLICT DO NOTHING` needs.
+    - `ledger_select` lets it read the ledger, which the read by token needs.
   - The ledger has row security enabled and forced. The four record tables have none: one role reads them all, and who may ask is to be decided by the MCP server's policy check before the bank is called, from step 12.
 - **The pool budget counts every process.** `check_pool_budget` sums 12 for the backend, 2 for the bank and 2 for a corpus load, which signs in as the same login. That is 16 against the login's `CONNECTION LIMIT` of 16, checked in every pool builder.
 - **The seed.**
@@ -95,7 +97,7 @@ An approved provisional credit has to post to the customer's account exactly onc
 
 ## What it does
 
-An approved provisional credit posts once, with exactly the approved payload, and its answer is sent only after the commit. A replay of the same post answers the first entry. A post without an `approve` approval row for its action, or one that differs from the approved payload, writes nothing, refused by the database for any statement sent as `bank_rw`, whatever the bank's code does. The bank serves its records in Lithic's shape to whoever holds the key.
+An approved provisional credit posts once, with exactly the approved payload, and its answer is sent only after the commit. A replay of the same post, racing it or after it, answers the first entry. A post without an `approve` approval row for its action, or one that differs from the approved payload, writes nothing, refused by the database for any statement sent as `bank_rw`, whatever the bank's code does. The bank serves its records in Lithic's shape to whoever holds the key.
 
 ## What it changed and what it costs
 
@@ -117,7 +119,6 @@ An approved provisional credit posts once, with exactly the approved payload, an
   - "Tamper-resistant by grants" holds against the application's login, not against the administrators group.
 - **No room is left in the budget.** Step 12 must resize a pool or raise the login's limit before it adds the MCP server's pool.
 - **Payload containment admits extra keys and a JSON float amount** until steps 14 and 15 type the payload.
-- **A modified replay that races the first post's commit answers 404,** not 422, because the policy refuses it before the first entry is visible. Lithic documents a sequential answer or 409 for concurrent requests.
 - **The record tables carry no row security,** so until the MCP server's policy check at step 12 the key alone limits who reads them.
 - **The amount is not capped at the disputed amount.** A credit may include interest (1005.11(c)(2)(i), "including interest where applicable"), so the amount is the approver's.
 - **The insert policy checks no action or case status.** Whether it also requires an approved action status is decided with the status changes at step 15.
@@ -129,6 +130,7 @@ An approved provisional credit posts once, with exactly the approved payload, an
 - **A forced row-security insert policy over a composite foreign key to an approved approval.** A key from the ledger to `app.approvals (action_id, decision)` binds the approval but not the payload, so another account, dispute or amount would post, and it needs `REFERENCES` from `bank_owner` on app columns. The policy binds all four inside the bank's own write transaction, against every role the login can set.
 - **One login now over a separate bank login now.** A second login in the same Container App would not isolate the bank, because the containers share their identities. The bank's own app, identity and login come with its deployment at step 18.
 - **The start-up budget check over Azure's built-in PgBouncer.** Microsoft Learn: "The PgBouncer feature currently doesn't support the Burstable server compute tier", and the server is Burstable B1ms.
+- **A lock on the token over answering 409 to a racing post.** Both are the answers Lithic documents for concurrent requests. The lock is one statement, and it gives the caller the answer it would get by retrying, so it needs no retry.
 - **422 over 404 for a modified replay.** 404 would answer a posted token as if no approved action matched. 422 is Lithic's documented answer when a repeated key carries another body.
 - **A shared key over an Entra client-credentials token, signed requests, mTLS on localhost or the network alone.** The Main identity is available to every main container, so its token proves the app, not the MCP server. Signatures add signing code for integrity the database already binds. mTLS on localhost holds its certificate where the same identities reach it, and no gain over the key was established; and the network alone does not stop the backend.
 - **Faker for the seed, generated once and committed.** No generator writes related records from fixed scenarios within fixed date bounds, so the scenarios are the project's own and Faker fills in the rest. A committed file keeps every run on the same records, whatever Faker or Python release is installed.
