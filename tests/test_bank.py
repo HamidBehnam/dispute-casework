@@ -801,6 +801,7 @@ def test_a_malformed_post_answers_400(
         headers=KEYED | {"Content-Type": "application/json"},
     )
     assert answer.status_code == 400
+    assert not any({"input", "ctx"} & error.keys() for error in answer.json()["detail"])
 
 
 @pytest.mark.parametrize(
