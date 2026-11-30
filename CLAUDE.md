@@ -39,6 +39,15 @@ The bank calendar is regenerated from the pinned holidays release:
 
     uv run python -m dispute_casework.calendar_build
 
+The mock bank runs with `DATABASE_URL` and `BANK_API_KEY` in the environment:
+
+    uv run uvicorn dispute_casework.mockbank:create_app --factory --port 8002
+
+Its seed file is regenerated, and loaded into an empty bank as bank_owner:
+
+    uv run python -m dispute_casework.bank_build
+    uv run python -m dispute_casework.bank_seed
+
 ## Code
 
 - Maximum simplicity, subject to four constraints holding at once: correct (including failure paths, authorization paths and idempotency of writes); industry-standard (how it is done in production today, never a tutorial pattern); acceptable to a senior reviewer without changes; self-explanatory. When they conflict: correct, then industry-standard, then acceptable, then simple.
