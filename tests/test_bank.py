@@ -465,6 +465,67 @@ def test_two_concurrent_posts_of_one_action_write_one_row(
     assert rows == (1,)
 
 
+WAITING_ON_LOCKS = (
+    "SELECT count(*) FROM pg_stat_activity"
+    " WHERE wait_event_type = 'Lock' AND datname = current_database()"
+)
+
+
+@pytest.mark.parametrize(
+    ("changes", "answered"),
+    [({}, 200), ({"amount": DISPUTE["amount"] + 1}, 422)],
+    ids=["identical", "other-amount"],
+)
+def test_a_post_racing_another_of_its_token_is_answered_as_if_second(
+    client: TestClient,
+    superuser: DatabaseSettings,
+    changes: dict[str, Any],
+    answered: int,
+) -> None:
+    """The first post waits at its insert on a held table lock; the second is
+    sent once the first waits, and is let go only once it waits too.
+
+    The lock is the innermost context, so on any failure it is released first
+    and neither post is left waiting.
+    """
+    token = action(superuser, credit(DISPUTE))
+    body = operation(token, credit(DISPUTE))
+    with (
+        ThreadPoolExecutor(max_workers=2) as executor,
+        connect(superuser, autocommit=True) as watcher,
+        connect(superuser) as lock,
+    ):
+        lock.execute("LOCK TABLE bank.ledger_entries IN SHARE MODE")
+        sent = []
+        for waiting, sent_body in enumerate((body, body | changes), start=1):
+            sent.append(
+                executor.submit(
+                    client.post,
+                    "/v1/management_operations",
+                    json=sent_body,
+                    headers=KEYED,
+                )
+            )
+            deadline = time.monotonic() + 5
+            while (
+                watcher.execute(WAITING_ON_LOCKS).fetchone() != (waiting,)
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.05)
+            assert watcher.execute(WAITING_ON_LOCKS).fetchone() == (waiting,)
+        lock.rollback()
+        first, second = (answer.result(timeout=10) for answer in sent)
+    assert (first.status_code, second.status_code) == (200, answered)
+    if answered == 200:
+        assert first.json() == second.json()
+    with connect(superuser) as connection:
+        rows = connection.execute(
+            "SELECT count(*) FROM bank.ledger_entries WHERE idempotency_key = %s",
+            (token,),
+        ).fetchone()
+    assert rows == (1,)
+
+
 def test_the_seed_file_is_what_the_generator_writes() -> None:
     assert bank_build.render() == bank_seed.SEED_FILE.read_text(encoding="utf-8")
 
@@ -940,6 +1001,12 @@ def test_a_second_credit_on_a_dispute_answers_400(
     ]
     assert [answer.status_code for answer in answers] == [200, 400]
     assert answers[1].json() == {"detail": "one provisional credit per dispute"}
+    with connect(superuser) as connection:
+        rows = connection.execute(
+            "SELECT count(*) FROM bank.ledger_entries WHERE dispute_id = %s",
+            (DISPUTE["dispute_id"],),
+        ).fetchone()
+    assert rows == (1,)
 
 
 WITHOUT_DISPUTE = {
