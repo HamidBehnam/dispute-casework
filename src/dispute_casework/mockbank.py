@@ -137,7 +137,7 @@ class ManagementOperationRequest(BaseModel):
     event_type: Literal["PROVISIONAL_CREDIT"]
     direction: Literal["CREDIT"]
     financial_account_token: UUID
-    amount: int = Field(ge=1)
+    amount: int = Field(ge=1, strict=True)
 
 
 class ManagementOperation(BaseModel):

@@ -563,6 +563,7 @@ def test_a_post_that_is_not_an_approved_credit_answers_404(
         {"amount": 0},
         {"amount": float("nan")},
         {"amount": float("inf")},
+        {"amount": "12"},
         {"token": "not-a-uuid"},
     ],
     ids=[
@@ -573,6 +574,7 @@ def test_a_post_that_is_not_an_approved_credit_answers_404(
         "amount",
         "nan",
         "infinity",
+        "amount-as-string",
         "token",
     ],
 )
