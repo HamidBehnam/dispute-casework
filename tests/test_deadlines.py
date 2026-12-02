@@ -3,6 +3,7 @@
 import json
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -15,10 +16,6 @@ CHUNKS = TESTS.parent / DEFAULT_SNAPSHOT_DIR / "chunks.jsonl"
 CASES = {
     case["id"]: case for case in json.loads(ORACLE.read_text(encoding="utf-8"))["cases"]
 }
-for case in CASES.values():
-    for name, value in case["arguments"].items():
-        if name.endswith("_on") and value is not None:
-            case["arguments"][name] = date.fromisoformat(value)
 ACCEPTED = [case_id for case_id, case in CASES.items() if "expected" in case]
 REFUSALS = {
     "range": "is outside the bank calendar",
@@ -27,7 +24,13 @@ REFUSALS = {
 
 
 def call(case_id: str) -> Deadlines:
-    return compute_deadlines(**CASES[case_id]["arguments"])
+    arguments: dict[str, Any] = {
+        name: date.fromisoformat(value)
+        if name.endswith("_on") and value is not None
+        else value
+        for name, value in CASES[case_id]["arguments"].items()
+    }
+    return compute_deadlines(**arguments)
 
 
 @pytest.mark.parametrize("case_id", list(CASES))
