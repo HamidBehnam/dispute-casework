@@ -1,0 +1,425 @@
+{
+  "cases": [
+    {
+      "id": "seed-pos-debit",
+      "arguments": {"statement_sent_on": "2026-04-01", "notice_received_on": "2026-04-20", "transfer_on": "2026-03-10", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-05-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-05-04", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-05-04", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-07-19", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "seed-atm",
+      "arguments": {"statement_sent_on": "2026-06-01", "notice_received_on": "2026-05-20", "transfer_on": "2026-05-12", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-07-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-06-04", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-06-04", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-07-04", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "seed-ach",
+      "arguments": {"statement_sent_on": "2026-07-01", "notice_received_on": "2026-06-15", "transfer_on": "2026-06-03", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-08-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-06-30", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-06-30", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-07-30", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "seed-foreign-initiated",
+      "arguments": {"statement_sent_on": "2026-09-01", "notice_received_on": "2026-08-14", "transfer_on": "2026-08-05", "first_deposit_on": "2026-01-05", "initiated_in_state": false, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-10-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-08-28", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-08-28", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-11-12", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "seed-puerto-rico",
+      "arguments": {"statement_sent_on": "2026-09-01", "notice_received_on": "2026-08-25", "transfer_on": "2026-08-18", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-10-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-09-09", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-09-09", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-10-09", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "seed-new-account",
+      "arguments": {"statement_sent_on": "2026-10-01", "notice_received_on": "2026-09-21", "transfer_on": "2026-09-15", "first_deposit_on": "2026-09-01", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-11-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-10-20", "1005.11(c)(3)(i)"],
+        "provisional_credit": ["2026-10-20", "1005.11(c)(3)(i)"],
+        "complete_investigation": ["2026-12-20", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "seed-notice-day-60",
+      "arguments": {"statement_sent_on": "2026-03-01", "notice_received_on": "2026-04-30", "transfer_on": "2026-02-10", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-04-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-05-14", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-05-14", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-07-29", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "seed-notice-day-61",
+      "arguments": {"statement_sent_on": "2026-03-01", "notice_received_on": "2026-05-01", "transfer_on": "2026-02-10", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
+      "expected": {"notice_timely": false, "deadlines": {
+        "notice_of_error": ["2026-04-30", "1005.11(b)(1)-7"]}}
+    },
+    {
+      "id": "seed-saturday-holiday",
+      "arguments": {"statement_sent_on": "2026-07-01", "notice_received_on": "2026-06-29", "transfer_on": "2026-06-22", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-08-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-07-13", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-07-13", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-09-27", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "seed-year-boundary",
+      "arguments": {"statement_sent_on": "2027-01-01", "notice_received_on": "2026-12-21", "transfer_on": "2026-12-14", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-03-02", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-01-06", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-01-06", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-03-21", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "window-across-year",
+      "arguments": {"statement_sent_on": "2026-11-15", "notice_received_on": "2027-01-14", "transfer_on": "2026-11-05", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-01-14", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-01-29", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-01-29", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-02-28", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "window-day-60-on-sunday",
+      "arguments": {"statement_sent_on": "2026-05-06", "notice_received_on": "2026-07-06", "transfer_on": "2026-04-26", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": false, "deadlines": {
+        "notice_of_error": ["2026-07-05", "1005.11(b)(1)-7"]}}
+    },
+    {
+      "id": "window-statement-before-calendar",
+      "arguments": {"statement_sent_on": "2025-11-20", "notice_received_on": "2026-01-16", "transfer_on": "2025-11-10", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-01-19", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-02-02", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-02-02", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-03-02", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "closed-saturday-holiday",
+      "arguments": {"statement_sent_on": "2026-06-01", "notice_received_on": "2026-07-04", "transfer_on": "2026-05-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-07-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-07-17", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-07-17", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-08-18", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "closed-sunday-before-monday-holiday",
+      "arguments": {"statement_sent_on": "2026-01-01", "notice_received_on": "2026-01-18", "transfer_on": "2025-12-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-03-02", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-02-02", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-02-02", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-03-04", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "closed-monday-holiday",
+      "arguments": {"statement_sent_on": "2026-09-01", "notice_received_on": "2026-09-07", "transfer_on": "2026-08-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-10-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-09-21", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-09-21", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-10-22", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "closed-thanksgiving",
+      "arguments": {"statement_sent_on": "2026-11-01", "notice_received_on": "2026-11-26", "transfer_on": "2026-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-12-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-12-10", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-12-10", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-01-10", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "friday-before-juneteenth-2027",
+      "arguments": {"statement_sent_on": "2027-06-01", "notice_received_on": "2027-06-11", "transfer_on": "2027-05-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-07-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-06-25", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-06-25", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-07-26", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "friday-before-christmas-2027",
+      "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-15", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "provisionally_credited_on": "2027-12-22"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-12-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-11-30", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-11-30", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-12-30", "1005.11(c)(2)"],
+        "inform_of_provisional_credit": ["2027-12-24", "1005.11(c)(2)(ii)"]}}
+    },
+    {
+      "id": "friday-before-new-year-2028",
+      "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-15", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "investigation_completed_on": "2027-12-28", "error_found_on": "2027-12-30"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-12-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-11-30", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-11-30", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-12-30", "1005.11(c)(2)"],
+        "report_results": ["2027-12-31", "1005.11(c)(2)(iv)"],
+        "correct_error": ["2027-12-31", "1005.11(c)(2)(iii)"]}}
+    },
+    {
+      "id": "year-end-2026-atm",
+      "arguments": {"statement_sent_on": "2026-12-01", "notice_received_on": "2026-12-28", "transfer_on": "2026-11-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-01-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-01-12", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-01-12", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-02-11", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "new-account-day-30",
+      "arguments": {"statement_sent_on": "2026-05-01", "notice_received_on": "2026-04-13", "transfer_on": "2026-04-01", "first_deposit_on": "2026-03-02", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-06-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-05-11", "1005.11(c)(3)(i)"],
+        "provisional_credit": ["2026-05-11", "1005.11(c)(3)(i)"],
+        "complete_investigation": ["2026-07-12", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "new-account-day-31",
+      "arguments": {"statement_sent_on": "2026-05-01", "notice_received_on": "2026-04-13", "transfer_on": "2026-04-02", "first_deposit_on": "2026-03-02", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-06-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-04-27", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-04-27", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-05-28", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "new-account-confirmation-stays-10",
+      "arguments": {"statement_sent_on": "2026-05-01", "notice_received_on": "2026-04-13", "transfer_on": "2026-04-01", "first_deposit_on": "2026-03-02", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": true},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-06-30", "1005.11(b)(1)(i)"],
+        "written_confirmation": ["2026-04-27", "1005.11(b)(2)"],
+        "determine_error": ["2026-05-11", "1005.11(c)(3)(i)"],
+        "provisional_credit": ["2026-05-11", "1005.11(c)(3)(i)"],
+        "complete_investigation": ["2026-07-12", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "foreign-and-new-account",
+      "arguments": {"statement_sent_on": "2027-04-01", "notice_received_on": "2027-03-15", "transfer_on": "2027-03-10", "first_deposit_on": "2027-03-01", "initiated_in_state": false, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-05-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-04-12", "1005.11(c)(3)(i)"],
+        "provisional_credit": ["2027-04-12", "1005.11(c)(3)(i)"],
+        "complete_investigation": ["2027-06-13", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "ninety-days-on-thanksgiving",
+      "arguments": {"statement_sent_on": "2026-09-01", "notice_received_on": "2026-08-28", "transfer_on": "2026-08-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-10-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-09-14", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-09-14", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-11-26", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "oral-notice-confirmation",
+      "arguments": {"statement_sent_on": "2026-11-01", "notice_received_on": "2026-11-20", "transfer_on": "2026-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": true},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-12-31", "1005.11(b)(1)(i)"],
+        "written_confirmation": ["2026-12-07", "1005.11(b)(2)"],
+        "determine_error": ["2026-12-07", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-12-07", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-01-04", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "inform-across-saturday-holiday",
+      "arguments": {"statement_sent_on": "2026-07-01", "notice_received_on": "2026-06-29", "transfer_on": "2026-06-22", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false, "provisionally_credited_on": "2026-07-02", "investigation_completed_on": "2026-07-08"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-08-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-07-13", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-07-13", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-09-27", "1005.11(c)(3)(ii)"],
+        "inform_of_provisional_credit": ["2026-07-06", "1005.11(c)(2)(ii)"],
+        "report_results": ["2026-07-13", "1005.11(c)(1)"]}}
+    },
+    {
+      "id": "report-across-saturday-holiday",
+      "arguments": {"statement_sent_on": "2026-07-01", "notice_received_on": "2026-06-29", "transfer_on": "2026-06-22", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false, "investigation_completed_on": "2026-07-01"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-08-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-07-13", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-07-13", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-09-27", "1005.11(c)(3)(ii)"],
+        "report_results": ["2026-07-06", "1005.11(c)(1)"]}}
+    },
+    {
+      "id": "extended-path-across-thanksgiving",
+      "arguments": {"statement_sent_on": "2026-10-01", "notice_received_on": "2026-10-19", "transfer_on": "2026-09-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "provisionally_credited_on": "2026-10-30", "investigation_completed_on": "2026-11-25", "error_found_on": "2026-11-25"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-11-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-11-02", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-11-02", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-12-03", "1005.11(c)(2)"],
+        "inform_of_provisional_credit": ["2026-11-03", "1005.11(c)(2)(ii)"],
+        "report_results": ["2026-12-01", "1005.11(c)(2)(iv)"],
+        "correct_error": ["2026-11-27", "1005.11(c)(2)(iii)"]}}
+    },
+    {
+      "id": "ten-day-path-across-christmas",
+      "arguments": {"statement_sent_on": "2026-12-01", "notice_received_on": "2026-12-14", "transfer_on": "2026-11-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "investigation_completed_on": "2026-12-24", "error_found_on": "2026-12-24"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-01-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-12-29", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-12-29", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-01-28", "1005.11(c)(2)"],
+        "report_results": ["2026-12-30", "1005.11(c)(1)"],
+        "correct_error": ["2026-12-28", "1005.11(c)(1)"]}}
+    },
+    {
+      "id": "correct-across-new-year",
+      "arguments": {"statement_sent_on": "2026-12-01", "notice_received_on": "2026-12-14", "transfer_on": "2026-11-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "error_found_on": "2026-12-31"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-01-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-12-29", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-12-29", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-01-28", "1005.11(c)(2)"],
+        "correct_error": ["2027-01-04", "1005.11(c)(2)(iii)"]}}
+    },
+    {
+      "id": "inform-across-mlk-2027",
+      "arguments": {"statement_sent_on": "2027-01-01", "notice_received_on": "2027-01-04", "transfer_on": "2026-12-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "provisionally_credited_on": "2027-01-15"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-03-02", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-01-19", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-01-19", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-02-18", "1005.11(c)(2)"],
+        "inform_of_provisional_credit": ["2027-01-20", "1005.11(c)(2)(ii)"]}}
+    },
+    {
+      "id": "last-ninety-day-notice",
+      "arguments": {"statement_sent_on": "2027-10-01", "notice_received_on": "2027-10-02", "transfer_on": "2027-09-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-11-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-10-18", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-10-18", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-12-31", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "ninety-days-past-range",
+      "arguments": {"statement_sent_on": "2027-10-01", "notice_received_on": "2027-10-03", "transfer_on": "2027-09-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
+      "refused": true
+    },
+    {
+      "id": "forty-five-days-past-range",
+      "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-17", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "refused": true
+    },
+    {
+      "id": "notice-window-past-range",
+      "arguments": {"statement_sent_on": "2027-11-15", "notice_received_on": "2027-11-16", "transfer_on": "2027-11-05", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "refused": true
+    },
+    {
+      "id": "notice-before-range",
+      "arguments": {"statement_sent_on": "2025-12-01", "notice_received_on": "2025-12-31", "transfer_on": "2025-11-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "refused": true
+    },
+    {
+      "id": "report-past-range",
+      "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-15", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "provisionally_credited_on": "2027-12-22", "investigation_completed_on": "2027-12-30"},
+      "refused": true
+    },
+    {
+      "id": "later-date-past-range",
+      "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-15", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "provisionally_credited_on": "2027-12-22", "error_found_on": "2028-01-03"},
+      "refused": true
+    },
+    {
+      "id": "transfer-day-before-deposit",
+      "arguments": {"statement_sent_on": "2026-05-01", "notice_received_on": "2026-04-13", "transfer_on": "2026-03-01", "first_deposit_on": "2026-03-02", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-06-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-04-27", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-04-27", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-05-28", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "transfer-same-day-as-deposit",
+      "arguments": {"statement_sent_on": "2026-05-01", "notice_received_on": "2026-04-13", "transfer_on": "2026-03-02", "first_deposit_on": "2026-03-02", "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-06-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-05-11", "1005.11(c)(3)(i)"],
+        "provisional_credit": ["2026-05-11", "1005.11(c)(3)(i)"],
+        "complete_investigation": ["2026-07-12", "1005.11(c)(3)(ii)"]}}
+    },
+    {
+      "id": "account-not-new",
+      "arguments": {"statement_sent_on": "2026-05-01", "notice_received_on": "2026-04-13", "transfer_on": "2026-04-01", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-06-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-04-27", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-04-27", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-05-28", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "no-statement-yet",
+      "arguments": {"statement_sent_on": null, "notice_received_on": "2026-05-20", "transfer_on": "2026-05-10", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "determine_error": ["2026-06-04", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-06-04", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-07-04", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "first-covered-day",
+      "arguments": {"statement_sent_on": "2025-12-01", "notice_received_on": "2026-01-01", "transfer_on": "2025-11-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-01-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-01-15", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-01-15", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-02-15", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "across-independence-day-2027",
+      "arguments": {"statement_sent_on": "2027-07-01", "notice_received_on": "2027-06-28", "transfer_on": "2027-06-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2027-08-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2027-07-13", "1005.11(c)(1)"],
+        "provisional_credit": ["2027-07-13", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2027-08-12", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "later-date-before-notice",
+      "arguments": {"statement_sent_on": "2026-07-01", "notice_received_on": "2026-06-29", "transfer_on": "2026-06-22", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false, "provisionally_credited_on": "2026-06-26"},
+      "refused": true
+    },
+    {
+      "id": "same-day-boundaries",
+      "arguments": {"statement_sent_on": "2026-07-01", "notice_received_on": "2026-06-29", "transfer_on": "2026-06-22", "first_deposit_on": "2025-06-02", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false, "provisionally_credited_on": "2026-06-29", "investigation_completed_on": "2026-07-13", "error_found_on": "2026-07-13"},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-08-30", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-07-13", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-07-13", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-09-27", "1005.11(c)(3)(ii)"],
+        "inform_of_provisional_credit": ["2026-07-01", "1005.11(c)(2)(ii)"],
+        "report_results": ["2026-07-16", "1005.11(c)(1)"],
+        "correct_error": ["2026-07-14", "1005.11(c)(1)"]}}
+    },
+    {
+      "id": "late-notice-outside-range",
+      "arguments": {"statement_sent_on": "2027-10-01", "notice_received_on": "2028-01-03", "transfer_on": "2027-09-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": false, "deadlines": {
+        "notice_of_error": ["2027-11-30", "1005.11(b)(1)-7"]}}
+    }
+  ]
+}
