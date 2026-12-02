@@ -66,10 +66,25 @@ def test_every_cited_paragraph_is_in_the_pinned_corpus() -> None:
     assert cited <= corpus, cited - corpus
 
 
-def test_the_range_refusal_names_the_date_and_the_range() -> None:
+@pytest.mark.parametrize(
+    ("case_id", "refused_day"),
+    [("report-past-range", "2028-01-04"), ("later-date-past-range", "2028-01-03")],
+)
+def test_the_range_refusal_names_the_date_and_the_range(
+    case_id: str, refused_day: str
+) -> None:
     with pytest.raises(ValueError) as refusal:
-        call("report-past-range")
+        call(case_id)
     assert (
         str(refusal.value)
-        == "2028-01-04 is outside the bank calendar, 2026-01-01 to 2027-12-31"
+        == f"{refused_day} is outside the bank calendar, 2026-01-01 to 2027-12-31"
+    )
+
+
+def test_the_order_refusal_names_the_date_and_the_notice() -> None:
+    with pytest.raises(ValueError) as refusal:
+        call("error-found-before-notice")
+    assert (
+        str(refusal.value)
+        == "2026-06-12 is before the notice of error, received 2026-06-15"
     )
