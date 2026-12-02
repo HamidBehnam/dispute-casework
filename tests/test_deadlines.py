@@ -16,7 +16,6 @@ CHUNKS = TESTS.parent / DEFAULT_SNAPSHOT_DIR / "chunks.jsonl"
 CASES = {
     case["id"]: case for case in json.loads(ORACLE.read_text(encoding="utf-8"))["cases"]
 }
-ACCEPTED = [case_id for case_id, case in CASES.items() if "expected" in case]
 REFUSALS = {
     "range": "is outside the bank calendar",
     "order": "is before the notice of error",
@@ -59,7 +58,10 @@ def test_every_cited_paragraph_is_in_the_pinned_corpus() -> None:
         for line in CHUNKS.read_text(encoding="utf-8").splitlines()
     }
     cited = {
-        row.paragraph_id for case_id in ACCEPTED for row in call(case_id).deadlines
+        row.paragraph_id
+        for case_id, case in CASES.items()
+        if "expected" in case
+        for row in call(case_id).deadlines
     }
     assert cited <= corpus, cited - corpus
 
