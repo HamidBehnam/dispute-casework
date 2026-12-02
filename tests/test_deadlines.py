@@ -6,30 +6,35 @@ from pathlib import Path
 
 import pytest
 
+from dispute_casework.corpus import DEFAULT_SNAPSHOT_DIR
 from dispute_casework.deadlines import Deadlines, compute_deadlines
 
 TESTS = Path(__file__).parent
 ORACLE = TESTS / "deadline_oracle.json"
-CHUNKS = TESTS.parent / "corpus/ecfr/2023-04-19-content-format-2/chunks.jsonl"
+CHUNKS = TESTS.parent / DEFAULT_SNAPSHOT_DIR / "chunks.jsonl"
 CASES = {
     case["id"]: case for case in json.loads(ORACLE.read_text(encoding="utf-8"))["cases"]
 }
+for case in CASES.values():
+    for name, value in case["arguments"].items():
+        if name.endswith("_on") and value is not None:
+            case["arguments"][name] = date.fromisoformat(value)
 ACCEPTED = [case_id for case_id, case in CASES.items() if "expected" in case]
+REFUSALS = {
+    "range": "is outside the bank calendar",
+    "order": "is before the notice of error",
+}
 
 
 def call(case_id: str) -> Deadlines:
-    arguments = dict(CASES[case_id]["arguments"])
-    for name, value in arguments.items():
-        if name.endswith("_on") and value is not None:
-            arguments[name] = date.fromisoformat(value)
-    return compute_deadlines(**arguments)
+    return compute_deadlines(**CASES[case_id]["arguments"])
 
 
 @pytest.mark.parametrize("case_id", list(CASES))
 def test_the_oracle(case_id: str) -> None:
     case = CASES[case_id]
-    if case.get("refused"):
-        with pytest.raises(ValueError):
+    if "refused" in case:
+        with pytest.raises(ValueError, match=REFUSALS[case["refused"]]):
             call(case_id)
         return
     result = call(case_id)

@@ -318,32 +318,32 @@
     {
       "id": "ninety-days-past-range",
       "arguments": {"statement_sent_on": "2027-10-01", "notice_received_on": "2027-10-03", "transfer_on": "2027-09-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
-      "refused": true
+      "refused": "range"
     },
     {
       "id": "forty-five-days-past-range",
       "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-17", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
-      "refused": true
+      "refused": "range"
     },
     {
       "id": "notice-window-past-range",
       "arguments": {"statement_sent_on": "2027-11-15", "notice_received_on": "2027-11-16", "transfer_on": "2027-11-05", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
-      "refused": true
+      "refused": "range"
     },
     {
       "id": "notice-before-range",
       "arguments": {"statement_sent_on": "2025-12-01", "notice_received_on": "2025-12-31", "transfer_on": "2025-11-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
-      "refused": true
+      "refused": "range"
     },
     {
       "id": "report-past-range",
       "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-15", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "provisionally_credited_on": "2027-12-22", "investigation_completed_on": "2027-12-30"},
-      "refused": true
+      "refused": "range"
     },
     {
       "id": "later-date-past-range",
       "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-15", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "provisionally_credited_on": "2027-12-22", "error_found_on": "2028-01-03"},
-      "refused": true
+      "refused": "range"
     },
     {
       "id": "transfer-day-before-deposit",
@@ -401,7 +401,7 @@
     {
       "id": "later-date-before-notice",
       "arguments": {"statement_sent_on": "2026-07-01", "notice_received_on": "2026-06-29", "transfer_on": "2026-06-22", "first_deposit_on": "2026-01-05", "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false, "provisionally_credited_on": "2026-06-26"},
-      "refused": true
+      "refused": "order"
     },
     {
       "id": "same-day-boundaries",
@@ -420,6 +420,25 @@
       "arguments": {"statement_sent_on": "2027-10-01", "notice_received_on": "2028-01-03", "transfer_on": "2027-09-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
       "expected": {"notice_timely": false, "deadlines": {
         "notice_of_error": ["2027-11-30", "1005.11(b)(1)-7"]}}
+    },
+    {
+      "id": "late-notice-window-before-range",
+      "arguments": {"statement_sent_on": "2025-11-01", "notice_received_on": "2026-01-05", "transfer_on": "2025-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "refused": "range"
+    },
+    {
+      "id": "forty-five-days-on-columbus-day",
+      "arguments": {"statement_sent_on": "2026-09-01", "notice_received_on": "2026-08-28", "transfer_on": "2026-08-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-10-31", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-09-14", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-09-14", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-10-12", "1005.11(c)(2)"]}}
+    },
+    {
+      "id": "late-notice-later-date-before-notice",
+      "arguments": {"statement_sent_on": "2026-03-01", "notice_received_on": "2026-05-01", "transfer_on": "2026-02-19", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "investigation_completed_on": "2026-04-30"},
+      "refused": "order"
     }
   ]
 }
