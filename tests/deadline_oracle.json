@@ -444,6 +444,21 @@
       "id": "error-found-before-notice",
       "arguments": {"statement_sent_on": "2026-06-01", "notice_received_on": "2026-06-15", "transfer_on": "2026-05-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "error_found_on": "2026-06-12"},
       "refused": "order"
+    },
+    {
+      "id": "late-notice-credit-before-notice",
+      "arguments": {"statement_sent_on": "2026-03-01", "notice_received_on": "2026-05-01", "transfer_on": "2026-02-19", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "provisionally_credited_on": "2026-04-30"},
+      "refused": "order"
+    },
+    {
+      "id": "late-notice-error-found-before-notice",
+      "arguments": {"statement_sent_on": "2026-03-01", "notice_received_on": "2026-05-01", "transfer_on": "2026-02-19", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "error_found_on": "2026-04-30"},
+      "refused": "order"
+    },
+    {
+      "id": "completion-before-notice",
+      "arguments": {"statement_sent_on": "2026-06-01", "notice_received_on": "2026-06-15", "transfer_on": "2026-05-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "investigation_completed_on": "2026-06-12"},
+      "refused": "order"
     }
   ]
 }
