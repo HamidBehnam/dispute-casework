@@ -1,9 +1,10 @@
 """Regulation E error-resolution time limits (12 CFR 1005.11) on the bank's calendar.
 
 Each period counts from its trigger day, which is day 0; its last day is the
-deadline. Business days are the committed calendar's, and a trigger on a closed
-day counts from the next business day. Calendar-day periods are not moved off a
-weekend or holiday. Every row names the paragraph of the pinned corpus that sets it.
+deadline. Business days are the committed calendar's, so for a trigger on a
+closed day, business day 1 is the next business day. Calendar-day periods are not
+moved off a weekend or holiday. Every row names the paragraph of the pinned corpus
+that sets it.
 """
 
 from dataclasses import dataclass
