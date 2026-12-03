@@ -85,6 +85,8 @@ def test_every_cited_paragraph_is_in_the_pinned_corpus() -> None:
         ("finding-on-sentinel-date", "9999-12-31"),
         ("forty-five-days-from-sentinel-notice", "9999-12-01"),
         ("ninety-days-from-sentinel-notice", "9999-10-12"),
+        ("statement-sent-on-last-day", "2028-02-29"),
+        ("finding-on-last-day", "2028-01-03"),
     ],
 )
 def test_the_range_refusal_names_the_date_and_the_range(
