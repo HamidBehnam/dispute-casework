@@ -28,6 +28,11 @@ class BankCalendar(BaseModel):
 BANK_CALENDAR = BankCalendar.model_validate_json(CALENDAR.read_bytes())
 CLOSED_DAYS = holidays.HolidayBase(expand=False)
 CLOSED_DAYS.update(list(BANK_CALENDAR.closed_weekdays))
+FIRST_DAY, LAST_DAY = BANK_CALENDAR.first_day, BANK_CALENDAR.last_day
+
+
+def outside_calendar(day: date) -> ValueError:
+    return ValueError(f"{day} is outside the bank calendar, {FIRST_DAY} to {LAST_DAY}")
 
 
 @dataclass(frozen=True)
@@ -81,9 +86,10 @@ def compute_deadlines(
             )
 
     rows: list[Deadline] = []
-    counted_from: list[date] = []
     notice_timely = True
     if statement_sent_on is not None:
+        if statement_sent_on > LAST_DAY:
+            raise outside_calendar(statement_sent_on)
         last_timely_day = statement_sent_on + timedelta(days=60)
         notice_timely = notice_received_on <= last_timely_day
         rows.append(
@@ -95,10 +101,13 @@ def compute_deadlines(
         )
 
     if notice_timely:
-        counted_from = [notice_received_on, *later_dates]
+        # holidays counts past the calendar's last day as if no day there were closed.
+        for day in [notice_received_on, *later_dates]:
+            if not FIRST_DAY <= day <= LAST_DAY:
+                raise outside_calendar(day)
         new_account = (
             first_deposit_on is not None
-            and first_deposit_on <= transfer_on <= first_deposit_on + timedelta(days=30)
+            and 0 <= (transfer_on - first_deposit_on).days <= 30
         )
         if written_confirmation_required:
             rows.append(
@@ -165,11 +174,7 @@ def compute_deadlines(
                 )
             )
 
-    # holidays counts past the calendar's last day as if no day there were closed.
-    first_day, last_day = BANK_CALENDAR.first_day, BANK_CALENDAR.last_day
-    for day in counted_from + [row.due_on for row in rows]:
-        if not first_day <= day <= last_day:
-            raise ValueError(
-                f"{day} is outside the bank calendar, {first_day} to {last_day}"
-            )
+    for row in rows:
+        if not FIRST_DAY <= row.due_on <= LAST_DAY:
+            raise outside_calendar(row.due_on)
     return Deadlines(notice_timely, tuple(rows))
