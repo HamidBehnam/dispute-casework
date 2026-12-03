@@ -33,8 +33,8 @@ FIRST_DAY, LAST_DAY = BANK_CALENDAR.first_day, BANK_CALENDAR.last_day
 
 
 # The bank's closed days are known only from FIRST_DAY to LAST_DAY, and holidays counts
-# outside that range as if no day were closed: no count starts outside it and no
-# returned date falls outside it.
+# outside that range as if no weekday were closed: no business-day count starts outside
+# it and no returned date falls outside it.
 def outside_calendar(day: date) -> ValueError:
     return ValueError(f"{day} is outside the bank calendar, {FIRST_DAY} to {LAST_DAY}")
 
