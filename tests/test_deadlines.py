@@ -75,7 +75,17 @@ def test_every_cited_paragraph_is_in_the_pinned_corpus() -> None:
 
 @pytest.mark.parametrize(
     ("case_id", "refused_day"),
-    [("report-past-range", "2028-01-04"), ("later-date-past-range", "2028-01-03")],
+    [
+        ("report-past-range", "2028-01-04"),
+        ("later-date-past-range", "2028-01-03"),
+        ("statement-sent-on-sentinel-date", "9999-12-31"),
+        ("notice-on-sentinel-date", "9999-12-31"),
+        ("credit-on-sentinel-date", "9999-12-31"),
+        ("completion-on-sentinel-date", "9999-12-31"),
+        ("finding-on-sentinel-date", "9999-12-31"),
+        ("forty-five-days-from-sentinel-notice", "9999-12-01"),
+        ("ninety-days-from-sentinel-notice", "9999-10-12"),
+    ],
 )
 def test_the_range_refusal_names_the_date_and_the_range(
     case_id: str, refused_day: str
