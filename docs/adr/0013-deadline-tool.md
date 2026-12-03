@@ -34,7 +34,7 @@ A case's time limits under 12 CFR 1005.11 decide what the bank owes the customer
   - Not checked: `transfer_on` and `first_deposit_on`, which are only compared; a statement sent before the first day, whose 60th day is checked as a returned date; and the notice and later-known dates of a late notice, from which nothing is counted. The new-account test takes the number of days between two dates, so it raises nothing for any two dates. ADR 0010 left dates outside 2026–2027 to this step: the tool refuses those the calendar governs.
   - A call returns all its rows or none, and for any `date` arguments, `datetime` excepted, it returns its rows or raises one of these two refusals; no other exception leaves the function.
 - **The window stays 2026–2027,** the committed calendar's.
-- **The oracle.** `tests/deadline_oracle.json` holds 70 cases, 47 with their expected rows and 23 refusals. Every expected value was counted by hand against the calendar's closed weekdays, never by running code; no expected value comes from the tool or from code that shares its logic. The cases cover the seed's dispute scenarios, notices on closed days, the Fridays before Saturday holidays, counts across holidays and year ends, the new-account bounds, the calendar's first and last days, and dates at the edge of `date.max`. A test checks that every paragraph ID the accepted cases cite is a paragraph of the pinned corpus.
+- **The oracle.** `tests/deadline_oracle.json` holds 70 cases, 47 with their expected rows and 23 refusals. Every expected value was counted by hand against the calendar's closed weekdays, never by running code; no expected value comes from the tool or from code that shares its logic. Each expected value was also counted a second time from the case's arguments, by a reader who had not seen the expected values, and all 70 cases agreed. The cases cover the seed's dispute scenarios, notices on closed days, the Fridays before Saturday holidays, counts across holidays and year ends, the new-account bounds, the calendar's first and last days, and dates at the edge of `date.max`. A test checks that every paragraph ID the accepted cases cite is a paragraph of the pinned corpus.
 
 ## What it does
 
@@ -51,7 +51,7 @@ Given a notice's facts, the tool returns each Regulation E time limit of 1005.11
 - **1005.11(b)(3) waits for step 21,** which adds the documentation request it follows; until then `notice_timely` is computed from the statement alone.
 - **Argument types are not validated** in the function: a `datetime`, which is a `date`, raises `TypeError` where it is compared with or subtracted from a `date`. The MCP boundary validates the arguments from the type hints at step 12.
 - **`duty` also names the consumer's two limits,** the notice window and the written confirmation, beside the bank's duties.
-- **Whether a new account is excluded** because the customer held another account at the bank for 30 days is the caller's to decide; the caller then passes no `first_deposit_on`. The (c)(3) periods apply because the bank discloses them, as comment 1005.7(b)(10)-2 requires.
+- **Whether a new account is excluded** because the customer held another account at the bank for 30 days is the caller's to decide; the caller then passes no `first_deposit_on`. The (c)(3) periods apply because the bank discloses them, as comment 1005.7(b)(10)-2 requires; that comment takes new accounts "as defined in Regulation CC".
 
 ## Why it over the alternatives
 
