@@ -519,6 +519,25 @@
       "id": "ninety-days-from-sentinel-notice",
       "arguments": {"statement_sent_on": null, "notice_received_on": "9999-10-12", "transfer_on": "9999-10-02", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": true, "written_confirmation_required": false},
       "refused": "range"
+    },
+    {
+      "id": "statement-sent-on-last-day",
+      "arguments": {"statement_sent_on": "2027-12-31", "notice_received_on": "2027-12-27", "transfer_on": "2027-12-21", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "refused": "range"
+    },
+    {
+      "id": "finding-on-last-day",
+      "arguments": {"statement_sent_on": "2027-11-01", "notice_received_on": "2027-11-15", "transfer_on": "2027-10-22", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false, "error_found_on": "2027-12-31"},
+      "refused": "range"
+    },
+    {
+      "id": "notice-of-error-on-first-day",
+      "arguments": {"statement_sent_on": "2025-11-02", "notice_received_on": "2026-01-01", "transfer_on": "2025-10-23", "first_deposit_on": null, "initiated_in_state": true, "pos_debit_card": false, "written_confirmation_required": false},
+      "expected": {"notice_timely": true, "deadlines": {
+        "notice_of_error": ["2026-01-01", "1005.11(b)(1)(i)"],
+        "determine_error": ["2026-01-15", "1005.11(c)(1)"],
+        "provisional_credit": ["2026-01-15", "1005.11(c)(2)(i)"],
+        "complete_investigation": ["2026-02-15", "1005.11(c)(2)"]}}
     }
   ]
 }
