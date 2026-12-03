@@ -6,9 +6,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
+from dispute_casework.calendar_build import CALENDAR
 from dispute_casework.corpus import DEFAULT_SNAPSHOT_DIR
-from dispute_casework.deadlines import Deadlines, compute_deadlines
+from dispute_casework.deadlines import (
+    CLOSED_DAYS,
+    BankCalendar,
+    Deadlines,
+    compute_deadlines,
+)
 
 TESTS = Path(__file__).parent
 ORACLE = TESTS / "deadline_oracle.json"
@@ -88,3 +95,15 @@ def test_the_order_refusal_names_the_date_and_the_notice() -> None:
         str(refusal.value)
         == "2026-06-12 is before the notice of error, received 2026-06-15"
     )
+
+
+def test_the_tool_closes_exactly_the_calendar_files_closed_weekdays() -> None:
+    closed = json.loads(CALENDAR.read_text(encoding="utf-8"))["closed_weekdays"]
+    assert set(CLOSED_DAYS) == {date.fromisoformat(day) for day in closed}
+
+
+def test_the_calendar_model_refuses_a_number_for_a_date() -> None:
+    calendar = json.loads(CALENDAR.read_text(encoding="utf-8"))
+    calendar["first_day"] = 0
+    with pytest.raises(ValidationError, match="first_day"):
+        BankCalendar.model_validate_json(json.dumps(calendar))
