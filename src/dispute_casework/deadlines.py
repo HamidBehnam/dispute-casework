@@ -3,8 +3,9 @@
 Each period counts from its trigger day, which is day 0; its last day is the
 deadline. Business days are the committed calendar's, so for a trigger on a
 closed day, business day 1 is the next business day. Calendar-day periods are not
-moved off a weekend or holiday. Every row names the paragraph of the pinned corpus
-that sets it.
+moved off a weekend or holiday. A notice received before the statement that first
+reflects the error is sent is timely. Every row names the paragraph of the pinned
+corpus that sets it.
 """
 
 from dataclasses import dataclass
@@ -31,6 +32,9 @@ CLOSED_DAYS.update(list(BANK_CALENDAR.closed_weekdays))
 FIRST_DAY, LAST_DAY = BANK_CALENDAR.first_day, BANK_CALENDAR.last_day
 
 
+# The bank's closed days are known only from FIRST_DAY to LAST_DAY, and holidays counts
+# outside that range as if no day were closed: no count starts outside it and no
+# returned date falls outside it.
 def outside_calendar(day: date) -> ValueError:
     return ValueError(f"{day} is outside the bank calendar, {FIRST_DAY} to {LAST_DAY}")
 
@@ -101,7 +105,6 @@ def compute_deadlines(
         )
 
     if notice_timely:
-        # holidays counts past the calendar's last day as if no day there were closed.
         for day in [notice_received_on, *later_dates]:
             if not FIRST_DAY <= day <= LAST_DAY:
                 raise outside_calendar(day)
