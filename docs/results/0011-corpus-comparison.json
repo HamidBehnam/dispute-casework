@@ -532,7 +532,7 @@
       "ir-measures": "0.4.3",
       "langchain-postgres": "0.0.19",
       "numpy": "2.5.3",
-      "pytrec-eval-terrier": "0.5.10",
+      "pytrec-eval-terrier": "0.5.11",
       "scipy": "1.18.1"
     }
   },
