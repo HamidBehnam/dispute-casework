@@ -175,7 +175,7 @@
       "transaction_id": "982cd628-e8e1-40b2-8a78-9b8b473c3a39"
     }
   ],
-  "source": "faker 40.63.0, locale en_US, seed 909, Python 3.13",
+  "source": "faker 40.63.0, locale en_US, seed 909, Python 3.15",
   "statements": [
     {
       "account_id": "a6336d8f-65be-4d74-a9fa-98df34b9f2c6",
