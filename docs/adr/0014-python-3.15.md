@@ -33,4 +33,4 @@ Eight locked packages published no wheel for CPython 3.15 at their locked versio
 ## Why it over the alternatives
 
 - `>=3.15` over `>=3.13`: `requires-python` declares the minimum supported version, and 3.13 and 3.14 are no longer run, so keeping them would declare support that nothing tests and keep the lock solved for them; correctness decided.
-- `>=3.15` over `==3.15.*`: the upper bound would declare 3.16 unsupported without a run to show it, packaging guidance advises against an upper bound, and `.python-version` and the image already fix the minor in use; correctness decided, and the lock and ruff's target are the same under both.
+- `>=3.15` over `==3.15.*`: the upper bound would declare 3.16 unsupported without a run to show it, packaging guidance advises against an upper bound, and `.python-version` and the image already fix the minor in use; correctness decided, and the locked packages and ruff's target are the same under both.
