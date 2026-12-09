@@ -1,6 +1,6 @@
 # ADR 0001: Python toolchain
 
-Status: Accepted. Superseded in part by 0005.
+Status: Accepted. Superseded in part by 0005 and 0014.
 
 ## Context
 
