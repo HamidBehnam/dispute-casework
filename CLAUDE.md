@@ -4,7 +4,7 @@ Working conventions for this repository. Claude Code loads this file at the star
 
 ## Project
 
-Casework service for a fictional bank's dispute-operations team. A preparer opens a case; an agent classifies it, routes it to Regulation E or Regulation Z, retrieves the governing paragraphs and role-restricted procedures, reads the synthetic account through MCP tools, computes deadlines with deterministic code, and drafts cited findings for a separate approver. Python 3.13, managed with uv; ruff, mypy and pytest.
+Casework service for a fictional bank's dispute-operations team. A preparer opens a case; an agent classifies it, routes it to Regulation E or Regulation Z, retrieves the governing paragraphs and role-restricted procedures, reads the synthetic account through MCP tools, computes deadlines with deterministic code, and drafts cited findings for a separate approver. Python 3.15, managed with uv; ruff, mypy and pytest.
 
 ## Commands
 
