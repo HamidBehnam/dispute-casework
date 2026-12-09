@@ -4,9 +4,9 @@ Status: Accepted. Supersedes 0001 in part: the sentence "Python 3.13, pinned by 
 
 ## Context
 
-ADR 0001 pinned Python 3.13 by minor and made a move of the minor conditional on the suite having been run on the new one. Python 3.15.0 was released on 2026-10-09 and 3.15.3 on 2026-12-08; PEP 790 schedules bugfix releases of 3.15 until October 2028 and source-only security releases until about October 2031.
+ADR 0001 pinned Python 3.13 by minor and recorded that a move of the minor comes in a new ADR after the suite has been run on it. Python 3.15.0 was released on 2026-10-09 and 3.15.3 on 2026-12-08; PEP 790 schedules bugfix releases of 3.15 until October 2028 and source-only security releases until about October 2031.
 
-Nine locked packages published no CPython 3.15 wheel at their locked versions. They were moved first, on Python 3.13, each to a release that publishes CPython 3.15 wheels: pydantic 2.13.5 to 2.14.4 with the pydantic-core it pins, 2.46.5 to 2.50.5; asyncpg 0.31.0 to 0.32.0; fastavro 1.12.2 to 1.13.1; ormsgpack 1.12.2 to 1.13.1; pyyaml 6.0.3 to 6.0.4; uuid-utils 0.17.1 to 0.20.0; zstandard 0.25.0 to 0.26.0; and pytrec-eval-terrier 0.5.10 to 0.5.11, whose version line is the only change in the two results files that record it.
+Eight locked packages published no wheel for CPython 3.15 at their locked versions, and pydantic 2.13.5 pinned one of them exactly. These nine were moved first, on Python 3.13, to releases that install on 3.15 from a wheel: pydantic 2.13.5 to 2.14.4 with the pydantic-core it pins, 2.46.5 to 2.50.5; asyncpg 0.31.0 to 0.32.0; fastavro 1.12.2 to 1.13.1; ormsgpack 1.12.2 to 1.13.1; pyyaml 6.0.3 to 6.0.4; uuid-utils 0.17.1 to 0.20.0; zstandard 0.25.0 to 0.26.0; and pytrec-eval-terrier 0.5.10 to 0.5.11, whose version line is the only change in the two results files that record it.
 
 ## Decision
 
@@ -22,9 +22,9 @@ Nine locked packages published no CPython 3.15 wheel at their locked versions. T
 
 ## What it changed and what it costs
 
-- On macOS arm64 with uv's managed 3.15.2, every locked package installed from a wheel with source builds refused, and ruff, mypy, the suite and pip-audit passed; the suite's counts equal those on 3.13.
-- The image built locally for linux/arm64 runs 3.15.3, installed every package from a wheel and imports the application; it was not started against a database.
-- 26 of the 41 direct dependencies admit 3.15 in `requires_python` but do not list it among their classifiers at the locked versions, among them fastapi, uvicorn, langchain-core, langchain-openai, langchain-postgres, pydantic-settings, azure-identity and openai; they install and pass the suite on 3.15.
+- On macOS arm64 with uv's managed 3.15.2, every locked dependency for that platform installed from a wheel with source builds refused, and ruff, mypy, the suite and pip-audit passed; the suite's counts equal those on 3.13.
+- The image built locally for linux/arm64 runs 3.15.3, installed every dependency from a wheel and imports the application; it was not started against a database.
+- 26 of the 41 direct dependencies admit 3.15 in `requires_python` but do not list it among their classifiers at the locked versions, among them fastapi, uvicorn, langchain-core, langchain-openai, langchain-postgres, pydantic-settings, azure-identity and openai; they install on 3.15, and the suite passes with them.
 - On 3.15 the suite reports deprecation warnings from deepeval 4.2.8 and cohere 7.2.0 for `asyncio.iscoroutinefunction`, which Python 3.16 is to remove, and a SyntaxWarning from deepeval when that module is first compiled; none comes from this repository's code.
 - ruff 0.16.9 supports a py315 target as a preview only, and warns that its support for Python 3.15 is under development and may be unstable.
 - The files in `docs/results` record runs made on Python 3.13 and are not regenerated.
