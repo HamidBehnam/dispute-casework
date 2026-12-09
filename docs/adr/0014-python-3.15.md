@@ -25,7 +25,7 @@ Nine locked packages published no CPython 3.15 wheel at their locked versions. T
 - On macOS arm64 with uv's managed 3.15.2, every locked package installed from a wheel with source builds refused, and ruff, mypy, the suite and pip-audit passed; the suite's counts equal those on 3.13.
 - The image built locally for linux/arm64 runs 3.15.3, installed every package from a wheel and imports the application; it was not started against a database.
 - 26 of the 41 direct dependencies admit 3.15 in `requires_python` but do not list it among their classifiers at the locked versions, among them fastapi, uvicorn, langchain-core, langchain-openai, langchain-postgres, pydantic-settings, azure-identity and openai; they install and pass the suite on 3.15.
-- On 3.15 the suite reports deprecation warnings from deepeval 4.2.8 and cohere 7.2.0 for `asyncio.iscoroutinefunction`, which Python 3.16 is to remove, and one SyntaxWarning from deepeval; none comes from this repository's code.
+- On 3.15 the suite reports deprecation warnings from deepeval 4.2.8 and cohere 7.2.0 for `asyncio.iscoroutinefunction`, which Python 3.16 is to remove, and a SyntaxWarning from deepeval when that module is first compiled; none comes from this repository's code.
 - ruff 0.16.9 supports a py315 target as a preview only, and warns that its support for Python 3.15 is under development and may be unstable.
 - The files in `docs/results` record runs made on Python 3.13 and are not regenerated.
 - The deployed Container App keeps its Python 3.13 image until an image is next built and deployed.
