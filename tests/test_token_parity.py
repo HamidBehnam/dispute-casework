@@ -149,7 +149,7 @@ def test_parse_token_and_fastmcp_verdicts_match_the_expected_table(
             audience=client_id,
         )
         pyjwt_verdict = ACCEPT
-    except (jwt.PyJWTError, ValidationError):
+    except jwt.PyJWTError, ValidationError:
         pyjwt_verdict = REJECT
 
     verifier = JWTVerifier(

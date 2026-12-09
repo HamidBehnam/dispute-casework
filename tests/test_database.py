@@ -35,7 +35,7 @@ class FakeCredential:
     def get_token(self, *scopes: str, **kwargs: Any) -> AccessToken:
         return AccessToken(TOKEN, 0)
 
-    def __enter__(self) -> "FakeCredential":
+    def __enter__(self) -> FakeCredential:
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -52,7 +52,7 @@ class FakeAsyncCredential:
     async def close(self) -> None:
         pass
 
-    async def __aenter__(self) -> "FakeAsyncCredential":
+    async def __aenter__(self) -> FakeAsyncCredential:
         return self
 
     async def __aexit__(self, *exc: object) -> None:

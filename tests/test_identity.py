@@ -141,7 +141,7 @@ def test_mcp_token_exchanges_the_callers_token_with_one_credential_per_call(
             }
             credentials.append(self.record)
 
-        async def __aenter__(self) -> "RecordingCredential":
+        async def __aenter__(self) -> RecordingCredential:
             return self
 
         async def __aexit__(
