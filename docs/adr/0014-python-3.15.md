@@ -4,7 +4,7 @@ Status: Accepted. Supersedes 0001 in part: the sentence "Python 3.13, pinned by 
 
 ## Context
 
-ADR 0001 pinned Python 3.13 by minor and recorded that a move of the minor comes in a new ADR after the suite has been run on it. Python 3.15.0 was released on 2026-10-09 and 3.15.3 on 2026-12-08; PEP 790 schedules bugfix releases of 3.15 until October 2028 and source-only security releases until about October 2031.
+ADR 0001 pinned Python 3.13 by minor and said that moving to Python 3.14 is recorded in a new ADR, after the suite has been run on it; this ADR does the same for the move to 3.15. Python 3.15.0 was released on 2026-10-09 and 3.15.3 on 2026-12-08; PEP 790 schedules bugfix releases of 3.15 until October 2028 and source-only security releases until about October 2031.
 
 Eight locked packages published no wheel for CPython 3.15 at their locked versions, and pydantic 2.13.5 pinned one of them exactly. These nine were moved first, on Python 3.13, to releases that install on 3.15 from a wheel: pydantic 2.13.5 to 2.14.4 with the pydantic-core it pins, 2.46.5 to 2.50.5; asyncpg 0.31.0 to 0.32.0; fastavro 1.12.2 to 1.13.1; ormsgpack 1.12.2 to 1.13.1; pyyaml 6.0.3 to 6.0.4; uuid-utils 0.17.1 to 0.20.0; zstandard 0.25.0 to 0.26.0; and pytrec-eval-terrier 0.5.10 to 0.5.11, whose version line is the only change in the two results files that record it.
 
@@ -18,7 +18,7 @@ Eight locked packages published no wheel for CPython 3.15 at their locked versio
 
 ## What it does
 
-`.python-version`, `requires-python`, the lock and the image name one minor, 3.15, and the lock is solved for that minor only.
+`.python-version` and the image name one minor, 3.15; `requires-python` makes 3.15 the minimum, and the lock is solved for 3.15 and later.
 
 ## What it changed and what it costs
 
