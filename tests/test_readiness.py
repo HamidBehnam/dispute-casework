@@ -1,4 +1,5 @@
 import asyncio
+import re
 import socket
 import threading
 import time
@@ -80,7 +81,10 @@ def failures_at(address: str, suites: Path = SUITES) -> list[str]:
 
 
 def start(address: str, monkeypatch: pytest.MonkeyPatch, limit: float = 30) -> None:
-    """Runs the application's start-up against the PDP at address."""
+    """Runs the application's start-up against the PDP at address.
+
+    A start that outlives its limit by 10 s fails the test rather than hanging it.
+    """
     monkeypatch.setattr(api, "PDP_ADDRESS", address)
     monkeypatch.setattr(api, "PDP_START_SECONDS", limit)
 
@@ -88,7 +92,14 @@ def start(address: str, monkeypatch: pytest.MonkeyPatch, limit: float = 30) -> N
         async with api.lifespan(FastAPI()):
             pass
 
-    asyncio.run(run())
+    async def bounded() -> None:
+        task = asyncio.create_task(run())
+        if not (await asyncio.wait({task}, timeout=limit + 10))[0]:
+            task.cancel()
+            pytest.fail(f"the start did not end within {limit + 10} s")
+        task.result()
+
+    asyncio.run(bounded())
 
 
 @pytest.fixture
@@ -226,21 +237,37 @@ def test_the_gate_asks_every_case_of_every_suite() -> None:
     assert asyncio.run(ask()) == written
 
 
+UNKNOWN_KEY = (json_format.ParseError, 'has no field named "colour"')
+
+
+def unhonoured(message: str, field: str) -> tuple[type[Exception], str]:
+    return ValueError, f"{message} sets ['{field}']"
+
+
 @pytest.mark.parametrize(
-    ("level", "field"),
+    ("level", "field", "refusal"),
     [
-        ("suite", {"colour": "red"}),
-        ("suite", {"skip": True}),
-        ("suite", {"auxData": {"token": {"jwt": {"sub": "x"}}}}),
-        ("suite", {"principalGroups": {"staff": {"principals": ["preparer"]}}}),
-        ("test", {"colour": "red"}),
-        ("test", {"skip": True}),
-        ("input", {"colour": "red"}),
-        ("input", {"auxData": "token"}),
-        ("expectation", {"colour": "red"}),
+        ("suite", {"colour": "red"}, UNKNOWN_KEY),
+        ("suite", {"skip": True}, unhonoured("TestSuite", "skip")),
+        (
+            "suite",
+            {"auxData": {"token": {"jwt": {"sub": "x"}}}},
+            unhonoured("TestSuite", "aux_data"),
+        ),
+        (
+            "suite",
+            {"principalGroups": {"staff": {"principals": ["preparer"]}}},
+            unhonoured("TestSuite", "principal_groups"),
+        ),
+        ("test", {"colour": "red"}, UNKNOWN_KEY),
+        ("test", {"skip": True}, unhonoured("TestTable", "skip")),
+        ("input", {"colour": "red"}, UNKNOWN_KEY),
+        ("input", {"auxData": "token"}, unhonoured("Input", "aux_data")),
+        ("expectation", {"colour": "red"}, UNKNOWN_KEY),
         (
             "expectation",
             {"outputs": [{"action": "view", "expected": [{"src": "x", "val": 1}]}]},
+            unhonoured("Expectation", "outputs"),
         ),
     ],
     ids=[
@@ -257,7 +284,10 @@ def test_the_gate_asks_every_case_of_every_suite() -> None:
     ],
 )
 def test_the_replay_refuses_an_unknown_suite_key(
-    tmp_path: Path, level: str, field: dict[str, Any]
+    tmp_path: Path,
+    level: str,
+    field: dict[str, Any],
+    refusal: tuple[type[Exception], str],
 ) -> None:
     content = suite()
     test = content["tests"][0]
@@ -267,7 +297,8 @@ def test_the_replay_refuses_an_unknown_suite_key(
         "input": test["input"],
         "expectation": test["expected"][0],
     }[level].update(field)
-    with pytest.raises((ValueError, json_format.ParseError)):
+    error, message = refusal
+    with pytest.raises(error, match=re.escape(message)):
         failures_at(POLICY_PDP, write_suite(tmp_path, content))
 
 
