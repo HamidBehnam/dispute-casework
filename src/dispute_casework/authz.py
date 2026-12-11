@@ -1,4 +1,8 @@
-"""Questions to the policy decision point: case actions and readable access labels."""
+"""Questions to the policy decision point: case actions and readable access labels.
+
+A refused request (no role, a PDP that is down or one that never answers) raises
+grpc.aio.AioRpcError and is never read as a decision.
+"""
 
 from dataclasses import dataclass
 from uuid import UUID
@@ -32,11 +36,7 @@ class Case:
 
 
 def pdp_client(address: str = PDP_ADDRESS) -> AsyncCerbosClient:
-    """Without wait_for_ready, so a PDP that is down raises UNAVAILABLE at once.
-
-    Every refusal (no role, a PDP down or one that never answers) raises
-    grpc.aio.AioRpcError and is never read as a decision.
-    """
+    """Without wait_for_ready, so a PDP that is down raises UNAVAILABLE at once."""
     return AsyncCerbosClient(address, timeout_secs=PDP_TIMEOUT_SECONDS)
 
 
@@ -56,8 +56,7 @@ async def authorize(
             "writes_enabled": Value(bool_value=case.writes_enabled),
         },
     )
-    allowed: bool = await cerbos.is_allowed(action, pdp_principal(principal), resource)
-    return allowed
+    return await cerbos.is_allowed(action, pdp_principal(principal), resource)
 
 
 async def allowed_labels(

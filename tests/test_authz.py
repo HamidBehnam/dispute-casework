@@ -119,7 +119,7 @@ def test_tier_for_refuses_other_sets(labels: set[str]) -> None:
         tier_for(frozenset(labels))
 
 
-def test_the_application_holds_a_pdp_client_for_its_lifetime(
+def test_the_lifespan_state_carries_a_pdp_client(
     monkeypatch: pytest.MonkeyPatch, identity: IdentitySettings
 ) -> None:
     monkeypatch.setenv("ORIGIN_HEADER_SECRET", "x" * 32)
