@@ -12,6 +12,8 @@ Casework service for a fictional bank's dispute-operations team. A preparer open
     uv run ruff check . && uv run ruff format --check .
     uv run mypy
     docker compose up -d --wait
+    docker compose run --rm cerbos compile --strict-evaluation /policies
+    docker compose run --rm cerbos-fixture compile --strict-evaluation /policies
     uv run pytest
     uv run pip-audit
 

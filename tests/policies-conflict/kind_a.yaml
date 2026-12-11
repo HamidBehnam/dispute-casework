@@ -1,0 +1,9 @@
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: default
+  resource: kind_a
+  rules:
+    - name: allow-read
+      actions: [read]
+      effect: EFFECT_ALLOW
+      roles: [user]

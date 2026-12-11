@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "preparer": { "type": "string" },
+    "status": {
+      "enum": [
+        "intake",
+        "triaged",
+        "in_review",
+        "awaiting_approval",
+        "approved",
+        "returned",
+        "rejected",
+        "executed",
+        "closed"
+      ]
+    },
+    "writes_enabled": { "type": "boolean" }
+  },
+  "required": ["preparer", "status", "writes_enabled"],
+  "additionalProperties": false
+}

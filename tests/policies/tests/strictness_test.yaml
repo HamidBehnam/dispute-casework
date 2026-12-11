@@ -1,0 +1,16 @@
+name: Strictness
+description: Under strict evaluation a rule whose condition errors denies its actions.
+principals:
+  user: { id: user-1, roles: [user] }
+resources:
+  probe: { kind: strictness_probe, id: probe }
+tests:
+  - name: deny-rule-reads-absent-attribute
+    input:
+      principals: [user]
+      resources: [probe]
+      actions: [read]
+    expected:
+      - principal: user
+        resource: probe
+        actions: { read: EFFECT_DENY }

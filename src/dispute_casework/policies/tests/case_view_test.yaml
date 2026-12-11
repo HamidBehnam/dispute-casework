@@ -1,0 +1,171 @@
+name: CaseView
+principals:
+  preparer: { id: preparer-1, roles: [preparer] }
+  approver: { id: approver-1, roles: [approver] }
+  viewer: { id: viewer-1, roles: [restricted_viewer] }
+resources:
+  in_review:
+    kind: case
+    id: in-review
+    attr: { preparer: preparer-1, status: in_review, writes_enabled: true }
+  others_in_review:
+    kind: case
+    id: others-in-review
+    attr: { preparer: preparer-2, status: in_review, writes_enabled: true }
+  others_waiting:
+    kind: case
+    id: others-waiting
+    attr: { preparer: preparer-2, status: awaiting_approval, writes_enabled: true }
+  approvers_own_in_review:
+    kind: case
+    id: approvers-own-in-review
+    attr: { preparer: approver-1, status: in_review, writes_enabled: true }
+  approvers_own_waiting:
+    kind: case
+    id: approvers-own-waiting
+    attr: { preparer: approver-1, status: awaiting_approval, writes_enabled: true }
+  intake:
+    kind: case
+    id: intake
+    attr: { preparer: preparer-1, status: intake, writes_enabled: true }
+  triaged:
+    kind: case
+    id: triaged
+    attr: { preparer: preparer-1, status: triaged, writes_enabled: true }
+  awaiting_approval:
+    kind: case
+    id: awaiting-approval
+    attr: { preparer: preparer-1, status: awaiting_approval, writes_enabled: true }
+  approved:
+    kind: case
+    id: approved
+    attr: { preparer: preparer-1, status: approved, writes_enabled: true }
+  returned:
+    kind: case
+    id: returned
+    attr: { preparer: preparer-1, status: returned, writes_enabled: true }
+  rejected:
+    kind: case
+    id: rejected
+    attr: { preparer: preparer-1, status: rejected, writes_enabled: true }
+  executed:
+    kind: case
+    id: executed
+    attr: { preparer: preparer-1, status: executed, writes_enabled: true }
+  closed:
+    kind: case
+    id: closed
+    attr: { preparer: preparer-1, status: closed, writes_enabled: true }
+tests:
+  - name: preparer-own
+    input:
+      principals: [preparer]
+      resources: [in_review]
+      actions: [view]
+    expected:
+      - principal: preparer
+        resource: in_review
+        actions: { view: EFFECT_ALLOW }
+
+  - name: preparer-others
+    input:
+      principals: [preparer]
+      resources: [others_in_review]
+      actions: [view]
+    expected:
+      - principal: preparer
+        resource: others_in_review
+        actions: { view: EFFECT_DENY }
+
+  - name: preparer-others-waiting
+    input:
+      principals: [preparer]
+      resources: [others_waiting]
+      actions: [view]
+    expected:
+      - principal: preparer
+        resource: others_waiting
+        actions: { view: EFFECT_DENY }
+
+  - name: approver-own-in-review
+    input:
+      principals: [approver]
+      resources: [approvers_own_in_review]
+      actions: [view]
+    expected:
+      - principal: approver
+        resource: approvers_own_in_review
+        actions: { view: EFFECT_DENY }
+
+  - name: approver-each-state
+    input:
+      principals: [approver]
+      resources: [awaiting_approval, approved, returned, rejected, executed, closed]
+      actions: [view]
+    expected:
+      - principal: approver
+        resource: awaiting_approval
+        actions: { view: EFFECT_ALLOW }
+      - principal: approver
+        resource: approved
+        actions: { view: EFFECT_ALLOW }
+      - principal: approver
+        resource: returned
+        actions: { view: EFFECT_ALLOW }
+      - principal: approver
+        resource: rejected
+        actions: { view: EFFECT_ALLOW }
+      - principal: approver
+        resource: executed
+        actions: { view: EFFECT_ALLOW }
+      - principal: approver
+        resource: closed
+        actions: { view: EFFECT_ALLOW }
+
+  - name: approver-in-review-others
+    input:
+      principals: [approver]
+      resources: [intake, triaged, in_review]
+      actions: [view]
+    expected:
+      - principal: approver
+        resource: intake
+        actions: { view: EFFECT_DENY }
+      - principal: approver
+        resource: triaged
+        actions: { view: EFFECT_DENY }
+      - principal: approver
+        resource: in_review
+        actions: { view: EFFECT_DENY }
+
+  - name: approver-own-waiting
+    input:
+      principals: [approver]
+      resources: [approvers_own_waiting]
+      actions: [view]
+    expected:
+      - principal: approver
+        resource: approvers_own_waiting
+        actions: { view: EFFECT_DENY }
+
+  - name: viewer-any
+    input:
+      principals: [viewer]
+      resources: [intake, in_review, others_waiting, approved, closed]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: intake
+        actions: { view: EFFECT_ALLOW }
+      - principal: viewer
+        resource: in_review
+        actions: { view: EFFECT_ALLOW }
+      - principal: viewer
+        resource: others_waiting
+        actions: { view: EFFECT_ALLOW }
+      - principal: viewer
+        resource: approved
+        actions: { view: EFFECT_ALLOW }
+      - principal: viewer
+        resource: closed
+        actions: { view: EFFECT_ALLOW }

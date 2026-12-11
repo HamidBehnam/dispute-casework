@@ -7,7 +7,7 @@ data "azurerm_resource_group" "dcw" {
 locals {
   hostname      = "${var.subdomain}.${var.domain}"
   backend_image = "${data.azurerm_container_registry.dcw.login_server}/dcw-backend@${var.image_digest}"
-  cerbos_image  = "ghcr.io/cerbos/cerbos:0.55.0@sha256:4b9d3b58c4f11c1b8953bc798d8d086e64f276882253ab169625fddc7f432515"
+  cerbos_image  = "ghcr.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4"
   identity_env = {
     IDENTITY_TENANT_ID = var.identity_tenant_id
     API_CLIENT_ID      = var.api_client_id
@@ -265,7 +265,15 @@ resource "azurerm_container_app" "dcw" {
         "--set=storage.disk.directory=/policies",
         "--set=engine.strictEvaluation=true",
         "--set=schema.enforcement=reject",
+        "--set=audit.enabled=true",
+        "--set=audit.backend=file",
+        "--set=audit.file.path=stdout",
+        "--set=audit.decisionLogsEnabled=true",
       ]
+      env {
+        name  = "CERBOS_NO_TELEMETRY"
+        value = "1"
+      }
 
       startup_probe {
         transport               = "HTTP"

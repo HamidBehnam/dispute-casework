@@ -1,0 +1,87 @@
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: default
+  resource: case
+  schemas:
+    principalSchema:
+      ref: cerbos:///principal.json
+    resourceSchema:
+      ref: cerbos:///case.json
+  rules:
+    - name: preparer-view
+      actions: [view]
+      effect: EFFECT_ALLOW
+      roles: [preparer]
+      condition:
+        match:
+          expr: R.attr.preparer == P.id
+
+    - name: preparer-writes
+      actions:
+        - create
+        - run
+        - edit
+        - submit
+        - call:account_activity
+        - call:deadlines
+        - call:citation_lookup
+      effect: EFFECT_ALLOW
+      roles: [preparer]
+      condition:
+        match:
+          expr: R.attr.preparer == P.id
+
+    - name: approver-view
+      actions: [view]
+      effect: EFFECT_ALLOW
+      roles: [approver]
+      condition:
+        match:
+          all:
+            of:
+              - expr: >-
+                  R.attr.status in
+                  ["awaiting_approval", "approved", "returned", "rejected", "executed", "closed"]
+              - expr: R.attr.preparer != P.id
+
+    - name: approver-approve
+      actions: [approve]
+      effect: EFFECT_ALLOW
+      roles: [approver]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.status == "awaiting_approval"
+              - expr: R.attr.preparer != P.id
+              - expr: R.attr.writes_enabled
+
+    # Returning or rejecting sends the case back to a person, so the write
+    # switch does not hold these back.
+    - name: approver-return-reject
+      actions: [return, reject]
+      effect: EFFECT_ALLOW
+      roles: [approver]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.status == "awaiting_approval"
+              - expr: R.attr.preparer != P.id
+
+    - name: approver-execute
+      actions: [execute, call:post_action]
+      effect: EFFECT_ALLOW
+      roles: [approver]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.status == "approved"
+              - expr: R.attr.preparer != P.id
+              - expr: R.attr.writes_enabled
+
+    - name: viewer-view
+      actions: [view]
+      effect: EFFECT_ALLOW
+      roles: [restricted_viewer]

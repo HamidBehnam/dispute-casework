@@ -1,4 +1,36 @@
+x-cerbos: &cerbos
+  # Kept equal to the cerbos container's settings in infra/app/main.tf.
+  image: ghcr.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4
+  command:
+    - server
+    - --set=storage.disk.directory=/policies
+    - --set=engine.strictEvaluation=true
+    - --set=schema.enforcement=reject
+    - --set=audit.enabled=true
+    - --set=audit.backend=file
+    - --set=audit.file.path=stdout
+    - --set=audit.decisionLogsEnabled=true
+  environment:
+    CERBOS_NO_TELEMETRY: "1"
+  healthcheck:
+    test: ["CMD", "/cerbos", "healthcheck"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
 services:
+  cerbos:
+    <<: *cerbos
+    ports:
+      - "127.0.0.1:3593:3593"
+    volumes:
+      - ./src/dispute_casework/policies:/policies:ro
+  cerbos-fixture:
+    <<: *cerbos
+    ports:
+      - "127.0.0.1:3595:3593"
+    volumes:
+      - ./tests/policies:/policies:ro
   postgres:
     # pgvector 0.8.7 on PostgreSQL 18, the versions Azure Database for PostgreSQL offers.
     image: pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
