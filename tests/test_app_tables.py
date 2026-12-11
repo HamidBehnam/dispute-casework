@@ -560,7 +560,7 @@ def insert(connection: Connection[Any], table: str, oid: uuid.UUID) -> None:
 def test_without_the_setting_no_app_row_is_visible_or_writable(
     database: DatabaseSettings, table: str, oid: uuid.UUID | None
 ) -> None:
-    """A listed app.oid passes the allow-list, so only the missing app.roles refuses."""
+    """With a listed app.oid, only the missing app.roles refuses."""
     with connect(database, options="-c role=app_rw") as connection:
         if oid is not None:
             connection.execute("SELECT set_config('app.oid', %s, true)", (str(oid),))
