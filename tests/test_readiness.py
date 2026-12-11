@@ -231,14 +231,17 @@ def test_the_gate_asks_every_case_of_every_suite() -> None:
     [
         ("suite", {"colour": "red"}),
         ("suite", {"skip": True}),
-        ("suite", {"auxData": {"jwt": {"token": "x"}}}),
+        ("suite", {"auxData": {"token": {"jwt": {"sub": "x"}}}}),
         ("suite", {"principalGroups": {"staff": {"principals": ["preparer"]}}}),
         ("test", {"colour": "red"}),
         ("test", {"skip": True}),
         ("input", {"colour": "red"}),
-        ("input", {"auxData": {"jwt": {"token": "x"}}}),
+        ("input", {"auxData": "token"}),
         ("expectation", {"colour": "red"}),
-        ("expectation", {"outputs": [{"src": "x", "val": 1}]}),
+        (
+            "expectation",
+            {"outputs": [{"action": "view", "expected": [{"src": "x", "val": 1}]}]},
+        ),
     ],
     ids=[
         "suite-unknown",
