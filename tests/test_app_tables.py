@@ -16,6 +16,7 @@ APPROVER = uuid.UUID(int=2)
 VIEWER = uuid.UUID(int=3)
 OTHER_PREPARER = uuid.UUID(int=4)
 STRANGER = uuid.UUID(int=5)
+OUTSIDER = uuid.UUID(int=6)
 
 STATUSES = (
     "intake",
@@ -50,7 +51,8 @@ IN_REVIEW_ACTION = uuid.UUID(int=204)
 SEEDED_KEY = "seeded-approval"
 OTHER_KEY = "other-approval"
 
-APP_TABLES = ["app.cases", "app.actions", "app.approvals", "app.audit_events"]
+CASE_TABLES = ["app.cases", "app.actions", "app.approvals", "app.audit_events"]
+APP_TABLES = [*CASE_TABLES, "app.allowed_users"]
 RECORD_TABLES = [
     "bank.accounts",
     "bank.transactions",
@@ -81,6 +83,7 @@ INSERT_COLUMNS = {
         "decision",
     },
     "app.audit_events": {"case_id", "actor_oid"},
+    "app.allowed_users": set(),
 }
 COLUMN_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "REFERENCES")
 TABLE_PRIVILEGES = ("DELETE", "TRUNCATE", "TRIGGER", "MAINTAIN")
@@ -88,8 +91,12 @@ TABLE_PRIVILEGES = ("DELETE", "TRUNCATE", "TRIGGER", "MAINTAIN")
 
 @pytest.fixture(scope="module", autouse=True)
 def seeded(superuser: DatabaseSettings) -> Iterator[None]:
-    """Cases, actions, approvals and audit events, written past row security."""
+    """The allow-list and the case rows, written past row security."""
     with connect(superuser) as connection:
+        connection.cursor().executemany(
+            "INSERT INTO app.allowed_users (oid) VALUES (%s)",
+            [(oid,) for oid in (PREPARER, APPROVER, VIEWER, OTHER_PREPARER, STRANGER)],
+        )
         connection.cursor().executemany(
             "INSERT INTO app.cases (case_id, preparer_oid, status) VALUES (%s, %s, %s)",
             [(case, PREPARER, status) for status, case in PREPARER_CASES.items()]
@@ -122,7 +129,8 @@ def seeded(superuser: DatabaseSettings) -> Iterator[None]:
     yield
     with connect(superuser) as connection:
         connection.execute(
-            "TRUNCATE app.approvals, app.audit_events, app.actions, app.cases"
+            "TRUNCATE app.approvals, app.audit_events, app.actions, app.cases,"
+            " app.allowed_users"
         )
 
 
@@ -208,7 +216,8 @@ def test_app_rw_holds_exactly_the_matrix(database: DatabaseSettings) -> None:
             "SELECT has_schema_privilege('app_rw', 'app', 'USAGE')"
         ).fetchone() == (True,)
         for table in APP_TABLES:
-            assert privileges(connection, "app_rw", table) == {"SELECT", "INSERT"}
+            expected = {"SELECT", "INSERT"} if INSERT_COLUMNS[table] else {"SELECT"}
+            assert privileges(connection, "app_rw", table) == expected
             assert connection.execute(
                 "SELECT has_table_privilege('app_rw', %s::oid, 'INSERT')",
                 (relation(connection, table),),
@@ -468,6 +477,7 @@ def test_each_principal_sees_exactly_its_cases(
             {WAITING_CASE, OTHER_CASE},
         ),
         (STRANGER, (), set(), set(), set()),
+        (OUTSIDER, ("restricted_viewer",), set(), set(), set()),
     ],
 )
 def test_child_rows_follow_their_case(
@@ -483,6 +493,42 @@ def test_child_rows_follow_their_case(
         assert visible(connection, "app.actions", "action_id") == actions
         assert visible(connection, "app.approvals", "idempotency_key") == approved
         assert visible(connection, "app.audit_events", "case_id") == audited
+
+
+def test_a_principal_off_the_allow_list_sees_no_case(
+    database: DatabaseSettings,
+) -> None:
+    with acting_as(database, OUTSIDER, "restricted_viewer") as connection:
+        assert visible(connection, "app.cases", "case_id") == set()
+
+
+def test_a_principal_off_the_allow_list_creates_no_case(
+    database: DatabaseSettings,
+) -> None:
+    with (
+        acting_as(database, OUTSIDER, "preparer") as connection,
+        pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"),
+    ):
+        insert(connection, "app.cases", OUTSIDER)
+
+
+def test_the_allow_list_shows_a_principal_only_its_own_row(
+    database: DatabaseSettings,
+) -> None:
+    with acting_as(database, VIEWER, "restricted_viewer") as connection:
+        assert visible(connection, "app.allowed_users", "oid") == {VIEWER}
+
+
+def test_no_settable_role_writes_the_allow_list(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    with loader_grant(), connect(database) as connection:
+        roles = settable_roles(connection)
+        for role in roles:
+            held = privileges(connection, role, "app.allowed_users")
+            assert held.isdisjoint({"INSERT", "UPDATE", "DELETE", "TRUNCATE"})
+        assert "app_owner" not in roles
 
 
 def insert(connection: Connection[Any], table: str, oid: uuid.UUID) -> None:
@@ -507,7 +553,7 @@ def insert(connection: Connection[Any], table: str, oid: uuid.UUID) -> None:
     connection.execute(statement, parameters)
 
 
-@pytest.mark.parametrize("table", APP_TABLES)
+@pytest.mark.parametrize("table", CASE_TABLES)
 def test_without_the_setting_no_app_row_is_visible_or_writable(
     database: DatabaseSettings, table: str
 ) -> None:
@@ -547,7 +593,7 @@ def test_the_preparer_and_the_approver_write_what_their_roles_allow(
             insert(connection, table, APPROVER)
 
 
-@pytest.mark.parametrize("table", APP_TABLES)
+@pytest.mark.parametrize("table", CASE_TABLES)
 def test_the_restricted_viewer_writes_nothing(
     database: DatabaseSettings, table: str
 ) -> None:
@@ -590,6 +636,84 @@ def test_an_approval_of_an_action_the_approver_cannot_see_is_refused(
             "INSERT INTO app.approvals (action_id, idempotency_key, approver_oid,"
             " preparer_oid, decision) VALUES (%s, 'unseen', %s, %s, 'approve')",
             (IN_REVIEW_ACTION, APPROVER, PREPARER),
+        )
+
+
+def test_an_approver_who_also_views_cannot_approve_outside_the_approver_states(
+    database: DatabaseSettings,
+) -> None:
+    """restricted_viewer shows the in-review action; only its case's status refuses."""
+    with acting_as(database, APPROVER, "approver", "restricted_viewer") as connection:
+        assert IN_REVIEW_ACTION in visible(connection, "app.actions", "action_id")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"):
+            connection.execute(
+                "INSERT INTO app.approvals (action_id, idempotency_key, approver_oid,"
+                " preparer_oid, decision) VALUES (%s, 'viewed', %s, %s, 'approve')",
+                (IN_REVIEW_ACTION, APPROVER, PREPARER),
+            )
+
+
+def assert_audit_event_refused_on_a_visible_case(
+    database: DatabaseSettings, oid: uuid.UUID, roles: tuple[str, ...], case: uuid.UUID
+) -> None:
+    """restricted_viewer shows the case, so only the writing role's reach refuses."""
+    with acting_as(database, oid, *roles) as connection:
+        assert case in visible(connection, "app.cases", "case_id")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"):
+            connection.execute(
+                "INSERT INTO app.audit_events (case_id, actor_oid) VALUES (%s, %s)",
+                (case, oid),
+            )
+
+
+def test_an_audit_event_on_an_own_case_needs_the_preparer_role(
+    database: DatabaseSettings,
+) -> None:
+    assert_audit_event_refused_on_a_visible_case(
+        database, PREPARER, ("restricted_viewer",), OWN_CASE
+    )
+
+
+def test_an_audit_event_on_another_preparers_case_is_refused(
+    database: DatabaseSettings,
+) -> None:
+    assert_audit_event_refused_on_a_visible_case(
+        database, PREPARER, ("preparer", "restricted_viewer"), OTHER_CASE
+    )
+
+
+def test_an_audit_event_on_a_waiting_case_needs_the_approver_role(
+    database: DatabaseSettings,
+) -> None:
+    assert_audit_event_refused_on_a_visible_case(
+        database, STRANGER, ("restricted_viewer",), WAITING_CASE
+    )
+
+
+def test_an_approver_who_also_views_cannot_audit_outside_the_approver_states(
+    database: DatabaseSettings,
+) -> None:
+    assert_audit_event_refused_on_a_visible_case(
+        database, APPROVER, ("approver", "restricted_viewer"), OWN_CASE
+    )
+
+
+def test_an_approver_cannot_audit_their_own_case(database: DatabaseSettings) -> None:
+    assert_audit_event_refused_on_a_visible_case(
+        database, PREPARER, ("approver", "restricted_viewer"), WAITING_CASE
+    )
+
+
+def test_an_approver_cannot_audit_a_case_outside_their_reach(
+    database: DatabaseSettings,
+) -> None:
+    with (
+        acting_as(database, APPROVER, "approver") as connection,
+        pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"),
+    ):
+        connection.execute(
+            "INSERT INTO app.audit_events (case_id, actor_oid) VALUES (%s, %s)",
+            (OTHER_CASE, APPROVER),
         )
 
 
