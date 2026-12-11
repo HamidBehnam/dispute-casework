@@ -29,6 +29,15 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: docker compose up -d --wait
+      - run: docker compose run --rm cerbos compile --strict-evaluation /policies
+      - run: docker compose run --rm cerbos-fixture compile --strict-evaluation /policies
+      - name: scope-permissions
+        run: |
+          status=0
+          output=$(docker compose run --rm --volume ./tests/policies-conflict:/policies-conflict:ro cerbos compile /policies-conflict 2>&1) || status=$?
+          echo "$output"
+          test "$status" -eq 3
+          grep --fixed-strings "policies sharing scope s1 have conflicting scopePermissions" <<<"$output"
       - run: uv run pytest
       - run: uv run pip-audit
 

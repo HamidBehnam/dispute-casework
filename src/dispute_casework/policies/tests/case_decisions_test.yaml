@@ -1,0 +1,140 @@
+name: CaseDecisions
+principals:
+  preparer: { id: preparer-1, roles: [preparer] }
+  approver: { id: approver-1, roles: [approver] }
+  viewer: { id: viewer-1, roles: [restricted_viewer] }
+resources:
+  waiting:
+    kind: case
+    id: waiting
+    attr: { preparer: preparer-1, status: awaiting_approval, writes_enabled: true }
+  waiting_writes_off:
+    kind: case
+    id: waiting-writes-off
+    attr: { preparer: preparer-1, status: awaiting_approval, writes_enabled: false }
+  approved:
+    kind: case
+    id: approved
+    attr: { preparer: preparer-1, status: approved, writes_enabled: true }
+  in_review:
+    kind: case
+    id: in-review
+    attr: { preparer: preparer-1, status: in_review, writes_enabled: true }
+  approvers_own_waiting:
+    kind: case
+    id: approvers-own-waiting
+    attr: { preparer: approver-1, status: awaiting_approval, writes_enabled: true }
+  others_waiting:
+    kind: case
+    id: others-waiting
+    attr: { preparer: preparer-2, status: awaiting_approval, writes_enabled: true }
+tests:
+  - name: approve-waiting-others
+    input:
+      principals: [approver]
+      resources: [waiting]
+      actions: [approve]
+    expected:
+      - principal: approver
+        resource: waiting
+        actions: { approve: EFFECT_ALLOW }
+
+  - name: approve-approved-others
+    input:
+      principals: [approver]
+      resources: [approved]
+      actions: [approve]
+    expected:
+      - principal: approver
+        resource: approved
+        actions: { approve: EFFECT_DENY }
+
+  - name: approve-own-waiting
+    input:
+      principals: [approver]
+      resources: [approvers_own_waiting]
+      actions: [approve]
+    expected:
+      - principal: approver
+        resource: approvers_own_waiting
+        actions: { approve: EFFECT_DENY }
+
+  - name: approve-kill-switch
+    input:
+      principals: [approver]
+      resources: [waiting_writes_off]
+      actions: [approve]
+    expected:
+      - principal: approver
+        resource: waiting_writes_off
+        actions: { approve: EFFECT_DENY }
+
+  - name: return-reject-waiting-others
+    input:
+      principals: [approver]
+      resources: [waiting]
+      actions: [return, reject]
+    expected:
+      - principal: approver
+        resource: waiting
+        actions: { return: EFFECT_ALLOW, reject: EFFECT_ALLOW }
+
+  - name: return-reject-in-review
+    input:
+      principals: [approver]
+      resources: [in_review]
+      actions: [return, reject]
+    expected:
+      - principal: approver
+        resource: in_review
+        actions: { return: EFFECT_DENY, reject: EFFECT_DENY }
+
+  - name: return-reject-own-waiting
+    input:
+      principals: [approver]
+      resources: [approvers_own_waiting]
+      actions: [return, reject]
+    expected:
+      - principal: approver
+        resource: approvers_own_waiting
+        actions: { return: EFFECT_DENY, reject: EFFECT_DENY }
+
+  - name: return-reject-kill-switch
+    input:
+      principals: [approver]
+      resources: [waiting_writes_off]
+      actions: [return, reject]
+    expected:
+      - principal: approver
+        resource: waiting_writes_off
+        actions: { return: EFFECT_ALLOW, reject: EFFECT_ALLOW }
+
+  - name: preparer-denied
+    input:
+      principals: [preparer]
+      resources: [waiting]
+      actions: [approve, return, reject]
+    expected:
+      - principal: preparer
+        resource: waiting
+        actions: { approve: EFFECT_DENY, return: EFFECT_DENY, reject: EFFECT_DENY }
+
+  - name: preparer-others-waiting
+    input:
+      principals: [preparer]
+      resources: [others_waiting]
+      actions: [approve, return, reject]
+    expected:
+      - principal: preparer
+        resource: others_waiting
+        actions: { approve: EFFECT_DENY, return: EFFECT_DENY, reject: EFFECT_DENY }
+
+  - name: viewer-denied
+    input:
+      principals: [viewer]
+      resources: [waiting]
+      actions: [approve, return, reject]
+    expected:
+      - principal: viewer
+        resource: waiting
+        actions: { approve: EFFECT_DENY, return: EFFECT_DENY, reject: EFFECT_DENY }

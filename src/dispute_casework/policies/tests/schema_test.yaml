@@ -1,0 +1,131 @@
+name: Schema
+description: A case request that fails its schema is denied, even for the viewer's unconditional view.
+principals:
+  viewer: { id: viewer-1, roles: [restricted_viewer] }
+  viewer_with_attribute:
+    id: viewer-1
+    roles: [restricted_viewer]
+    attr: { department: disputes }
+resources:
+  valid:
+    kind: case
+    id: valid
+    attr: { preparer: preparer-1, status: in_review, writes_enabled: true }
+  unknown_attribute:
+    kind: case
+    id: unknown-attribute
+    attr: { preparer: preparer-1, status: in_review, writes_enabled: true, colour: red }
+  missing_preparer:
+    kind: case
+    id: missing-preparer
+    attr: { status: in_review, writes_enabled: true }
+  missing_status:
+    kind: case
+    id: missing-status
+    attr: { preparer: preparer-1, writes_enabled: true }
+  missing_writes_enabled:
+    kind: case
+    id: missing-writes-enabled
+    attr: { preparer: preparer-1, status: in_review }
+  preparer_not_string:
+    kind: case
+    id: preparer-not-string
+    attr: { preparer: 42, status: in_review, writes_enabled: true }
+  status_not_a_state:
+    kind: case
+    id: status-not-a-state
+    attr: { preparer: preparer-1, status: open, writes_enabled: true }
+  writes_enabled_not_boolean:
+    kind: case
+    id: writes-enabled-not-boolean
+    attr: { preparer: preparer-1, status: in_review, writes_enabled: "true" }
+tests:
+  - name: valid
+    input:
+      principals: [viewer]
+      resources: [valid]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: valid
+        actions: { view: EFFECT_ALLOW }
+
+  - name: unknown-attribute
+    input:
+      principals: [viewer]
+      resources: [unknown_attribute]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: unknown_attribute
+        actions: { view: EFFECT_DENY }
+
+  - name: missing-preparer
+    input:
+      principals: [viewer]
+      resources: [missing_preparer]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: missing_preparer
+        actions: { view: EFFECT_DENY }
+
+  - name: missing-status
+    input:
+      principals: [viewer]
+      resources: [missing_status]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: missing_status
+        actions: { view: EFFECT_DENY }
+
+  - name: missing-writes-enabled
+    input:
+      principals: [viewer]
+      resources: [missing_writes_enabled]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: missing_writes_enabled
+        actions: { view: EFFECT_DENY }
+
+  - name: preparer-not-string
+    input:
+      principals: [viewer]
+      resources: [preparer_not_string]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: preparer_not_string
+        actions: { view: EFFECT_DENY }
+
+  - name: status-not-a-state
+    input:
+      principals: [viewer]
+      resources: [status_not_a_state]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: status_not_a_state
+        actions: { view: EFFECT_DENY }
+
+  - name: writes-enabled-not-boolean
+    input:
+      principals: [viewer]
+      resources: [writes_enabled_not_boolean]
+      actions: [view]
+    expected:
+      - principal: viewer
+        resource: writes_enabled_not_boolean
+        actions: { view: EFFECT_DENY }
+
+  - name: principal-attribute
+    input:
+      principals: [viewer_with_attribute]
+      resources: [valid]
+      actions: [view]
+    expected:
+      - principal: viewer_with_attribute
+        resource: valid
+        actions: { view: EFFECT_DENY }

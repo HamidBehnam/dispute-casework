@@ -1,0 +1,96 @@
+name: CaseExecute
+principals:
+  preparer: { id: preparer-1, roles: [preparer] }
+  approver: { id: approver-1, roles: [approver] }
+  viewer: { id: viewer-1, roles: [restricted_viewer] }
+resources:
+  approved:
+    kind: case
+    id: approved
+    attr: { preparer: preparer-1, status: approved, writes_enabled: true }
+  approved_writes_off:
+    kind: case
+    id: approved-writes-off
+    attr: { preparer: preparer-1, status: approved, writes_enabled: false }
+  waiting:
+    kind: case
+    id: waiting
+    attr: { preparer: preparer-1, status: awaiting_approval, writes_enabled: true }
+  approvers_own_approved:
+    kind: case
+    id: approvers-own-approved
+    attr: { preparer: approver-1, status: approved, writes_enabled: true }
+  others_approved:
+    kind: case
+    id: others-approved
+    attr: { preparer: preparer-2, status: approved, writes_enabled: true }
+tests:
+  - name: approved-others
+    input:
+      principals: [approver]
+      resources: [approved]
+      actions: [execute, call:post_action]
+    expected:
+      - principal: approver
+        resource: approved
+        actions: { execute: EFFECT_ALLOW, "call:post_action": EFFECT_ALLOW }
+
+  - name: waiting-others
+    input:
+      principals: [approver]
+      resources: [waiting]
+      actions: [execute, call:post_action]
+    expected:
+      - principal: approver
+        resource: waiting
+        actions: { execute: EFFECT_DENY, "call:post_action": EFFECT_DENY }
+
+  - name: own-approved
+    input:
+      principals: [approver]
+      resources: [approvers_own_approved]
+      actions: [execute, call:post_action]
+    expected:
+      - principal: approver
+        resource: approvers_own_approved
+        actions: { execute: EFFECT_DENY, "call:post_action": EFFECT_DENY }
+
+  - name: kill-switch
+    input:
+      principals: [approver]
+      resources: [approved_writes_off]
+      actions: [execute, call:post_action]
+    expected:
+      - principal: approver
+        resource: approved_writes_off
+        actions: { execute: EFFECT_DENY, "call:post_action": EFFECT_DENY }
+
+  - name: preparer-denied
+    input:
+      principals: [preparer]
+      resources: [approved]
+      actions: [execute, call:post_action]
+    expected:
+      - principal: preparer
+        resource: approved
+        actions: { execute: EFFECT_DENY, "call:post_action": EFFECT_DENY }
+
+  - name: preparer-others-approved
+    input:
+      principals: [preparer]
+      resources: [others_approved]
+      actions: [execute, call:post_action]
+    expected:
+      - principal: preparer
+        resource: others_approved
+        actions: { execute: EFFECT_DENY, "call:post_action": EFFECT_DENY }
+
+  - name: viewer-denied
+    input:
+      principals: [viewer]
+      resources: [approved]
+      actions: [execute, call:post_action]
+    expected:
+      - principal: viewer
+        resource: approved
+        actions: { execute: EFFECT_DENY, "call:post_action": EFFECT_DENY }

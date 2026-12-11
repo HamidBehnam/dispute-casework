@@ -1,0 +1,251 @@
+name: RoleSets
+description: Roles add up; each write still needs the writing role's own rule.
+principals:
+  preparer_approver: { id: preparer-approver, roles: [preparer, approver] }
+  preparer_viewer: { id: preparer-viewer, roles: [preparer, restricted_viewer] }
+  approver_viewer: { id: approver-viewer, roles: [approver, restricted_viewer] }
+  all_three: { id: all-three, roles: [preparer, approver, restricted_viewer] }
+resources:
+  others_in_review:
+    kind: case
+    id: others-in-review
+    attr: { preparer: preparer-1, status: in_review, writes_enabled: true }
+  others_waiting:
+    kind: case
+    id: others-waiting
+    attr: { preparer: preparer-1, status: awaiting_approval, writes_enabled: true }
+  others_approved:
+    kind: case
+    id: others-approved
+    attr: { preparer: preparer-1, status: approved, writes_enabled: true }
+  preparer_approvers_own:
+    kind: case
+    id: preparer-approvers-own
+    attr: { preparer: preparer-approver, status: in_review, writes_enabled: true }
+  preparer_approvers_own_waiting:
+    kind: case
+    id: preparer-approvers-own-waiting
+    attr: { preparer: preparer-approver, status: awaiting_approval, writes_enabled: true }
+  preparer_approvers_own_approved:
+    kind: case
+    id: preparer-approvers-own-approved
+    attr: { preparer: preparer-approver, status: approved, writes_enabled: true }
+  preparer_viewers_own:
+    kind: case
+    id: preparer-viewers-own
+    attr: { preparer: preparer-viewer, status: in_review, writes_enabled: true }
+  approver_viewers_own:
+    kind: case
+    id: approver-viewers-own
+    attr: { preparer: approver-viewer, status: in_review, writes_enabled: true }
+  approver_viewers_own_waiting:
+    kind: case
+    id: approver-viewers-own-waiting
+    attr: { preparer: approver-viewer, status: awaiting_approval, writes_enabled: true }
+  approver_viewers_own_approved:
+    kind: case
+    id: approver-viewers-own-approved
+    attr: { preparer: approver-viewer, status: approved, writes_enabled: true }
+  all_threes_own:
+    kind: case
+    id: all-threes-own
+    attr: { preparer: all-three, status: in_review, writes_enabled: true }
+  all_threes_own_waiting:
+    kind: case
+    id: all-threes-own-waiting
+    attr: { preparer: all-three, status: awaiting_approval, writes_enabled: true }
+tests:
+  - name: preparer-approver-view
+    input:
+      principals: [preparer_approver]
+      resources: [preparer_approvers_own, others_in_review, others_waiting]
+      actions: [view]
+    expected:
+      - principal: preparer_approver
+        resource: preparer_approvers_own
+        actions: { view: EFFECT_ALLOW }
+      - principal: preparer_approver
+        resource: others_in_review
+        actions: { view: EFFECT_DENY }
+      - principal: preparer_approver
+        resource: others_waiting
+        actions: { view: EFFECT_ALLOW }
+
+  - name: preparer-approver-writes
+    input:
+      principals: [preparer_approver]
+      resources: [preparer_approvers_own, others_in_review]
+      actions: &writes
+        - create
+        - run
+        - edit
+        - submit
+        - call:account_activity
+        - call:deadlines
+        - call:citation_lookup
+    expected:
+      - principal: preparer_approver
+        resource: preparer_approvers_own
+        actions: &writes_allowed
+          create: EFFECT_ALLOW
+          run: EFFECT_ALLOW
+          edit: EFFECT_ALLOW
+          submit: EFFECT_ALLOW
+          call:account_activity: EFFECT_ALLOW
+          call:deadlines: EFFECT_ALLOW
+          call:citation_lookup: EFFECT_ALLOW
+      - principal: preparer_approver
+        resource: others_in_review
+        actions: &writes_denied
+          create: EFFECT_DENY
+          run: EFFECT_DENY
+          edit: EFFECT_DENY
+          submit: EFFECT_DENY
+          call:account_activity: EFFECT_DENY
+          call:deadlines: EFFECT_DENY
+          call:citation_lookup: EFFECT_DENY
+
+  - name: preparer-approver-decisions
+    input:
+      principals: [preparer_approver]
+      resources:
+        - others_waiting
+        - others_approved
+        - preparer_approvers_own_waiting
+        - preparer_approvers_own_approved
+      actions: &decisions [approve, return, reject, execute, call:post_action]
+    expected:
+      - principal: preparer_approver
+        resource: others_waiting
+        actions: &decide
+          approve: EFFECT_ALLOW
+          return: EFFECT_ALLOW
+          reject: EFFECT_ALLOW
+          execute: EFFECT_DENY
+          call:post_action: EFFECT_DENY
+      - principal: preparer_approver
+        resource: others_approved
+        actions: &execute
+          approve: EFFECT_DENY
+          return: EFFECT_DENY
+          reject: EFFECT_DENY
+          execute: EFFECT_ALLOW
+          call:post_action: EFFECT_ALLOW
+      - principal: preparer_approver
+        resource: preparer_approvers_own_waiting
+        actions: &decisions_denied
+          approve: EFFECT_DENY
+          return: EFFECT_DENY
+          reject: EFFECT_DENY
+          execute: EFFECT_DENY
+          call:post_action: EFFECT_DENY
+      - principal: preparer_approver
+        resource: preparer_approvers_own_approved
+        actions: *decisions_denied
+
+  - name: preparer-viewer-view
+    input:
+      principals: [preparer_viewer]
+      resources: [others_in_review, others_waiting]
+      actions: [view]
+    expected:
+      - principal: preparer_viewer
+        resource: others_in_review
+        actions: { view: EFFECT_ALLOW }
+      - principal: preparer_viewer
+        resource: others_waiting
+        actions: { view: EFFECT_ALLOW }
+
+  - name: preparer-viewer-writes
+    input:
+      principals: [preparer_viewer]
+      resources: [preparer_viewers_own, others_in_review]
+      actions: *writes
+    expected:
+      - principal: preparer_viewer
+        resource: preparer_viewers_own
+        actions: *writes_allowed
+      - principal: preparer_viewer
+        resource: others_in_review
+        actions: *writes_denied
+
+  - name: preparer-viewer-decisions
+    input:
+      principals: [preparer_viewer]
+      resources: [others_waiting, others_approved]
+      actions: *decisions
+    expected:
+      - principal: preparer_viewer
+        resource: others_waiting
+        actions: *decisions_denied
+      - principal: preparer_viewer
+        resource: others_approved
+        actions: *decisions_denied
+
+  - name: approver-viewer-view
+    input:
+      principals: [approver_viewer]
+      resources: [others_in_review, approver_viewers_own]
+      actions: [view]
+    expected:
+      - principal: approver_viewer
+        resource: others_in_review
+        actions: { view: EFFECT_ALLOW }
+      - principal: approver_viewer
+        resource: approver_viewers_own
+        actions: { view: EFFECT_ALLOW }
+
+  - name: approver-viewer-writes
+    input:
+      principals: [approver_viewer]
+      resources: [approver_viewers_own, others_in_review]
+      actions: *writes
+    expected:
+      - principal: approver_viewer
+        resource: approver_viewers_own
+        actions: *writes_denied
+      - principal: approver_viewer
+        resource: others_in_review
+        actions: *writes_denied
+
+  - name: approver-viewer-decisions
+    input:
+      principals: [approver_viewer]
+      resources:
+        - others_waiting
+        - others_approved
+        - approver_viewers_own_waiting
+        - approver_viewers_own_approved
+      actions: *decisions
+    expected:
+      - principal: approver_viewer
+        resource: others_waiting
+        actions: *decide
+      - principal: approver_viewer
+        resource: others_approved
+        actions: *execute
+      - principal: approver_viewer
+        resource: approver_viewers_own_waiting
+        actions: *decisions_denied
+      - principal: approver_viewer
+        resource: approver_viewers_own_approved
+        actions: *decisions_denied
+
+  - name: all-three
+    input:
+      principals: [all_three]
+      resources: [all_threes_own, all_threes_own_waiting, others_in_review, others_waiting]
+      actions: [view, create, approve]
+    expected:
+      - principal: all_three
+        resource: all_threes_own
+        actions: { view: EFFECT_ALLOW, create: EFFECT_ALLOW, approve: EFFECT_DENY }
+      - principal: all_three
+        resource: all_threes_own_waiting
+        actions: { view: EFFECT_ALLOW, create: EFFECT_ALLOW, approve: EFFECT_DENY }
+      - principal: all_three
+        resource: others_in_review
+        actions: { view: EFFECT_ALLOW, create: EFFECT_DENY, approve: EFFECT_DENY }
+      - principal: all_three
+        resource: others_waiting
+        actions: { view: EFFECT_ALLOW, create: EFFECT_DENY, approve: EFFECT_ALLOW }

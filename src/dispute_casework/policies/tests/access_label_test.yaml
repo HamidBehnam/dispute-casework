@@ -1,0 +1,138 @@
+name: Labels
+principals:
+  preparer: { id: preparer-1, roles: [preparer] }
+  approver: { id: approver-1, roles: [approver] }
+  viewer: { id: viewer-1, roles: [restricted_viewer] }
+  preparer_approver: { id: preparer-approver, roles: [preparer, approver] }
+  preparer_viewer: { id: preparer-viewer, roles: [preparer, restricted_viewer] }
+  approver_viewer: { id: approver-viewer, roles: [approver, restricted_viewer] }
+  all_three: { id: all-three, roles: [preparer, approver, restricted_viewer] }
+  preparer_with_attribute:
+    id: preparer-1
+    roles: [preparer]
+    attr: { department: disputes }
+resources:
+  public: { kind: access_label, id: public }
+  restricted: { kind: access_label, id: restricted }
+  public_with_attribute:
+    kind: access_label
+    id: public
+    attr: { tier: public }
+tests:
+  - name: preparer-both
+    input:
+      principals: [preparer]
+      resources: &both [public, restricted]
+      actions: [read]
+    expected:
+      - principal: preparer
+        resource: public
+        actions: { read: EFFECT_ALLOW }
+      - principal: preparer
+        resource: restricted
+        actions: { read: EFFECT_ALLOW }
+
+  - name: approver-both
+    input:
+      principals: [approver]
+      resources: *both
+      actions: [read]
+    expected:
+      - principal: approver
+        resource: public
+        actions: { read: EFFECT_ALLOW }
+      - principal: approver
+        resource: restricted
+        actions: { read: EFFECT_ALLOW }
+
+  - name: viewer-public
+    input:
+      principals: [viewer]
+      resources: [public]
+      actions: [read]
+    expected:
+      - principal: viewer
+        resource: public
+        actions: { read: EFFECT_ALLOW }
+
+  - name: viewer-restricted
+    input:
+      principals: [viewer]
+      resources: [restricted]
+      actions: [read]
+    expected:
+      - principal: viewer
+        resource: restricted
+        actions: { read: EFFECT_DENY }
+
+  - name: preparer-approver
+    input:
+      principals: [preparer_approver]
+      resources: *both
+      actions: [read]
+    expected:
+      - principal: preparer_approver
+        resource: public
+        actions: { read: EFFECT_ALLOW }
+      - principal: preparer_approver
+        resource: restricted
+        actions: { read: EFFECT_ALLOW }
+
+  - name: preparer-viewer
+    input:
+      principals: [preparer_viewer]
+      resources: *both
+      actions: [read]
+    expected:
+      - principal: preparer_viewer
+        resource: public
+        actions: { read: EFFECT_ALLOW }
+      - principal: preparer_viewer
+        resource: restricted
+        actions: { read: EFFECT_ALLOW }
+
+  - name: approver-viewer
+    input:
+      principals: [approver_viewer]
+      resources: *both
+      actions: [read]
+    expected:
+      - principal: approver_viewer
+        resource: public
+        actions: { read: EFFECT_ALLOW }
+      - principal: approver_viewer
+        resource: restricted
+        actions: { read: EFFECT_ALLOW }
+
+  - name: all-three
+    input:
+      principals: [all_three]
+      resources: *both
+      actions: [read]
+    expected:
+      - principal: all_three
+        resource: public
+        actions: { read: EFFECT_ALLOW }
+      - principal: all_three
+        resource: restricted
+        actions: { read: EFFECT_ALLOW }
+
+  - name: attribute-on-label
+    input:
+      principals: [preparer]
+      resources: [public_with_attribute]
+      actions: [read]
+    expected:
+      - principal: preparer
+        resource: public_with_attribute
+        actions: { read: EFFECT_DENY }
+
+  - name: principal-attribute
+    input:
+      principals: [preparer_with_attribute]
+      resources: [public]
+      actions: [read]
+    expected:
+      - principal: preparer_with_attribute
+        resource: public
+        actions: { read: EFFECT_DENY }

@@ -1,0 +1,83 @@
+name: CasePreparerWrites
+principals:
+  preparer: { id: preparer-1, roles: [preparer] }
+  approver: { id: approver-1, roles: [approver] }
+  viewer: { id: viewer-1, roles: [restricted_viewer] }
+resources:
+  own:
+    kind: case
+    id: own
+    attr: { preparer: preparer-1, status: in_review, writes_enabled: true }
+  others:
+    kind: case
+    id: others
+    attr: { preparer: preparer-2, status: in_review, writes_enabled: true }
+  approvers_own:
+    kind: case
+    id: approvers-own
+    attr: { preparer: approver-1, status: in_review, writes_enabled: true }
+  viewers_own:
+    kind: case
+    id: viewers-own
+    attr: { preparer: viewer-1, status: in_review, writes_enabled: true }
+tests:
+  - name: own
+    input:
+      principals: [preparer]
+      resources: [own]
+      actions: &writes
+        - create
+        - run
+        - edit
+        - submit
+        - call:account_activity
+        - call:deadlines
+        - call:citation_lookup
+    expected:
+      - principal: preparer
+        resource: own
+        actions:
+          create: EFFECT_ALLOW
+          run: EFFECT_ALLOW
+          edit: EFFECT_ALLOW
+          submit: EFFECT_ALLOW
+          call:account_activity: EFFECT_ALLOW
+          call:deadlines: EFFECT_ALLOW
+          call:citation_lookup: EFFECT_ALLOW
+
+  - name: others-case
+    input:
+      principals: [preparer]
+      resources: [others]
+      actions: *writes
+    expected:
+      - principal: preparer
+        resource: others
+        actions: &denied
+          create: EFFECT_DENY
+          run: EFFECT_DENY
+          edit: EFFECT_DENY
+          submit: EFFECT_DENY
+          call:account_activity: EFFECT_DENY
+          call:deadlines: EFFECT_DENY
+          call:citation_lookup: EFFECT_DENY
+
+  - name: approver-own
+    input:
+      principals: [approver]
+      resources: [approvers_own]
+      actions: *writes
+    expected:
+      - principal: approver
+        resource: approvers_own
+        actions: *denied
+
+  - name: viewer-denied
+    input:
+      principals: [viewer]
+      resources: [viewers_own]
+      actions: *writes
+    expected:
+      - principal: viewer
+        resource: viewers_own
+        actions: *denied
