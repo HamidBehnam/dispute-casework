@@ -1,0 +1,337 @@
+import asyncio
+import socket
+import threading
+import time
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from cerbos.engine.v1 import engine_pb2
+from cerbos.request.v1.request_pb2 import AuxData, CheckResourcesRequest
+from cerbos.response.v1.response_pb2 import CheckResourcesResponse
+from cerbos.sdk.grpc.client import AsyncCerbosClient
+from fastapi import FastAPI
+from google.protobuf import json_format
+
+from dispute_casework import api
+from dispute_casework.policy_check import SUITES, matrix_failures
+
+POLICY_PDP = "127.0.0.1:3593"
+FIXTURE_PDP = "127.0.0.1:3595"
+
+Question = tuple[Any, ...]
+
+
+def case(case_id: str, preparer: str) -> dict[str, Any]:
+    return {
+        "kind": "case",
+        "id": case_id,
+        "attr": {"preparer": preparer, "status": "in_review", "writes_enabled": True},
+    }
+
+
+def suite(**test: Any) -> dict[str, Any]:
+    """One test of a preparer viewing their own case, with the given overrides."""
+    return {
+        "name": "Probe",
+        "principals": {
+            "preparer": {"id": "preparer-1", "roles": ["preparer"]},
+            "approver": {"id": "approver-1", "roles": ["approver"]},
+        },
+        "resources": {
+            "own": case("own", "preparer-1"),
+            "others": case("others", "preparer-2"),
+        },
+        "tests": [
+            {
+                "name": "view",
+                "input": {
+                    "principals": ["preparer"],
+                    "resources": ["own"],
+                    "actions": ["view"],
+                },
+                "expected": [
+                    {
+                        "principal": "preparer",
+                        "resource": "own",
+                        "actions": {"view": "EFFECT_ALLOW"},
+                    }
+                ],
+            }
+            | test
+        ],
+    }
+
+
+def write_suite(directory: Path, content: dict[str, Any]) -> Path:
+    (directory / "probe_test.yaml").write_text(yaml.safe_dump(content))
+    return directory
+
+
+def failures_at(address: str, suites: Path = SUITES) -> list[str]:
+    async def ask() -> list[str]:
+        async with AsyncCerbosClient(address) as cerbos:
+            return await matrix_failures(cerbos, suites)
+
+    return asyncio.run(ask())
+
+
+def start(address: str, monkeypatch: pytest.MonkeyPatch, limit: float = 30) -> None:
+    """Runs the application's start-up against the PDP at address."""
+    monkeypatch.setattr(api, "PDP_ADDRESS", address)
+    monkeypatch.setattr(api, "PDP_START_SECONDS", limit)
+
+    async def run() -> None:
+        async with api.lifespan(FastAPI()):
+            pass
+
+    asyncio.run(run())
+
+
+@pytest.fixture
+def closed_port() -> str:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+    return f"127.0.0.1:{port}"
+
+
+def pipe(source: socket.socket, target: socket.socket) -> None:
+    while data := source.recv(65536):
+        target.sendall(data)
+    target.shutdown(socket.SHUT_WR)
+
+
+def forward(client: socket.socket) -> None:
+    with client, socket.create_connection(("127.0.0.1", 3593)) as upstream:
+        back = threading.Thread(target=pipe, args=(upstream, client), daemon=True)
+        back.start()
+        pipe(client, upstream)
+        back.join()
+
+
+@pytest.fixture
+def late_pdp(closed_port: str) -> Iterator[str]:
+    """Starts listening 2 s from now and forwards each connection to the policy PDP."""
+    host, port = closed_port.split(":")
+
+    def serve() -> None:
+        time.sleep(2)
+        with socket.create_server((host, int(port))) as server:
+            while True:
+                client, _ = server.accept()
+                threading.Thread(target=forward, args=(client,), daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    yield closed_port
+
+
+def test_the_matrix_holds_on_the_live_pdp() -> None:
+    assert failures_at(POLICY_PDP) == []
+
+
+def test_start_is_refused_on_a_pdp_that_fails_the_matrix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(RuntimeError) as refused:
+        start(FIXTURE_PDP, monkeypatch)
+    assert (
+        "CaseDecisions/approve-own-waiting: approver approvers_own_waiting approve:"
+        " expected EFFECT_DENY, got EFFECT_ALLOW" in str(refused.value)
+    )
+
+
+def test_start_is_refused_when_the_pdp_never_answers(
+    closed_port: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = time.monotonic()
+    with pytest.raises(TimeoutError):
+        start(closed_port, monkeypatch, limit=2)
+    assert time.monotonic() - started < 10
+
+
+@pytest.mark.block_network(allowed_hosts=["127.0.0.1"])
+def test_start_waits_for_a_pdp_that_answers_later(
+    late_pdp: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start(late_pdp, monkeypatch)
+
+
+def question(
+    principal: dict[str, Any], resource: dict[str, Any], action: str
+) -> Question:
+    """A question by its full content; 42 and 42.0 compare equal, as in the PDP."""
+    return (
+        principal["id"],
+        tuple(sorted(principal["roles"])),
+        tuple(sorted(principal.get("attr", {}).items())),
+        resource["kind"],
+        resource["id"],
+        tuple(sorted(resource.get("attr", {}).items())),
+        action,
+    )
+
+
+class RecordingClient(AsyncCerbosClient):
+    def __init__(self, host: str) -> None:
+        super().__init__(host)
+        self.questions: Counter[Question] = Counter()
+
+    async def check_resources(
+        self,
+        principal: engine_pb2.Principal,
+        resources: list[CheckResourcesRequest.ResourceEntry],
+        request_id: str | None = None,
+        aux_data: AuxData | None = None,
+    ) -> CheckResourcesResponse:
+        for entry in resources:
+            for action in entry.actions:
+                self.questions[
+                    question(
+                        json_format.MessageToDict(principal),
+                        json_format.MessageToDict(entry.resource),
+                        action,
+                    )
+                ] += 1
+        response: CheckResourcesResponse = await super().check_resources(
+            principal, resources, request_id, aux_data
+        )
+        return response
+
+
+def test_the_gate_asks_every_case_of_every_suite() -> None:
+    written: Counter[Question] = Counter()
+    for path in SUITES.iterdir():
+        content = yaml.safe_load(path.read_text())
+        for test in content["tests"]:
+            for principal in test["input"]["principals"]:
+                for resource in test["input"]["resources"]:
+                    for action in test["input"]["actions"]:
+                        written[
+                            question(
+                                content["principals"][principal],
+                                content["resources"][resource],
+                                action,
+                            )
+                        ] += 1
+
+    async def ask() -> Counter[Question]:
+        cerbos = RecordingClient(POLICY_PDP)
+        async with cerbos:
+            assert await matrix_failures(cerbos) == []
+        return cerbos.questions
+
+    assert asyncio.run(ask()) == written
+
+
+@pytest.mark.parametrize(
+    ("level", "field"),
+    [
+        ("suite", {"colour": "red"}),
+        ("suite", {"skip": True}),
+        ("suite", {"auxData": {"jwt": {"token": "x"}}}),
+        ("suite", {"principalGroups": {"staff": {"principals": ["preparer"]}}}),
+        ("test", {"colour": "red"}),
+        ("test", {"skip": True}),
+        ("input", {"colour": "red"}),
+        ("input", {"auxData": {"jwt": {"token": "x"}}}),
+        ("expectation", {"colour": "red"}),
+        ("expectation", {"outputs": [{"src": "x", "val": 1}]}),
+    ],
+    ids=[
+        "suite-unknown",
+        "suite-skip",
+        "suite-aux-data",
+        "suite-principal-groups",
+        "test-unknown",
+        "test-skip",
+        "input-unknown",
+        "input-aux-data",
+        "expectation-unknown",
+        "expectation-outputs",
+    ],
+)
+def test_the_replay_refuses_an_unknown_suite_key(
+    tmp_path: Path, level: str, field: dict[str, Any]
+) -> None:
+    content = suite()
+    test = content["tests"][0]
+    {
+        "suite": content,
+        "test": test,
+        "input": test["input"],
+        "expectation": test["expected"][0],
+    }[level].update(field)
+    with pytest.raises((ValueError, json_format.ParseError)):
+        failures_at(POLICY_PDP, write_suite(tmp_path, content))
+
+
+def test_an_unlisted_action_expects_deny(tmp_path: Path) -> None:
+    probe = suite(
+        input={
+            "principals": ["preparer"],
+            "resources": ["own"],
+            "actions": ["view", "approve"],
+        }
+    )
+    assert failures_at(FIXTURE_PDP, write_suite(tmp_path, probe)) == [
+        "Probe/view: preparer own approve: expected EFFECT_DENY, got EFFECT_ALLOW"
+    ]
+
+
+def test_an_unlisted_pair_expects_deny(tmp_path: Path) -> None:
+    probe = suite(
+        input={
+            "principals": ["preparer", "approver"],
+            "resources": ["own"],
+            "actions": ["view"],
+        }
+    )
+    assert failures_at(FIXTURE_PDP, write_suite(tmp_path, probe)) == [
+        "Probe/view: approver own view: expected EFFECT_DENY, got EFFECT_ALLOW"
+    ]
+
+
+@pytest.mark.parametrize("written", [False, True], ids=["no-suite-file", "no-case"])
+def test_a_missing_suite_is_a_failure(tmp_path: Path, written: bool) -> None:
+    if written:
+        write_suite(tmp_path, suite() | {"tests": []})
+    with pytest.raises(ValueError, match="no policy test case"):
+        failures_at(POLICY_PDP, tmp_path)
+
+
+def test_results_are_matched_by_position(tmp_path: Path) -> None:
+    probe = suite(
+        input={
+            "principals": ["preparer"],
+            "resources": ["own", "others"],
+            "actions": ["view"],
+        },
+        expected=[
+            {
+                "principal": "preparer",
+                "resource": "own",
+                "actions": {"view": "EFFECT_ALLOW"},
+            },
+            {
+                "principal": "preparer",
+                "resource": "others",
+                "actions": {"view": "EFFECT_DENY"},
+            },
+        ],
+    )
+    probe["resources"]["others"]["id"] = "own"
+    assert failures_at(POLICY_PDP, write_suite(tmp_path, probe)) == []
+
+
+@pytest.mark.parametrize("over", ["resources", "actions"])
+def test_a_test_over_the_request_limit_is_refused(tmp_path: Path, over: str) -> None:
+    probe = suite()
+    names = [f"{over}-{n}" for n in range(51)]
+    if over == "resources":
+        probe["resources"] |= {name: case(name, "preparer-1") for name in names}
+    probe["tests"][0]["input"][over] = names
+    with pytest.raises(ValueError, match="over the request limit of 50"):
+        failures_at(POLICY_PDP, write_suite(tmp_path, probe))

@@ -1,0 +1,10 @@
+# Allows every action to every role, so the package's case tests fail against it.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: default
+  resource: case
+  rules:
+    - name: allow-everything
+      actions: ["*"]
+      effect: EFFECT_ALLOW
+      roles: ["*"]

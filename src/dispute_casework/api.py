@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dispute_casework.authz import pdp_client
+from dispute_casework.authz import PDP_ADDRESS, pdp_client
 from dispute_casework.identity import (
     IdentitySettings,
     Principal,
@@ -27,7 +27,9 @@ from dispute_casework.identity import (
     jwks_uri,
     parse_token,
 )
+from dispute_casework.policy_check import matrix_failures
 
+PDP_START_SECONDS = 120
 ORIGIN_HEADER = "X-Origin-Secret"
 ORIGIN_SECRET_MIN_LENGTH = 32
 HEARTBEAT_SECONDS = 15
@@ -51,7 +53,19 @@ class State(TypedDict):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[State]:
-    async with pdp_client() as cerbos:
+    """Refuses to start until the PDP answers every policy test as written.
+
+    The gate's own client waits for a PDP that is still starting; the request
+    path's client does not, so a PDP that goes down later fails a request at once.
+    """
+    async with (
+        asyncio.timeout(PDP_START_SECONDS),
+        AsyncCerbosClient(PDP_ADDRESS, wait_for_ready=True) as gate,
+    ):
+        failures = await matrix_failures(gate)
+    if failures:
+        raise RuntimeError(f"the PDP fails its policy tests: {'; '.join(failures)}")
+    async with pdp_client(PDP_ADDRESS) as cerbos:
         yield {"cerbos": cerbos}
 
 
