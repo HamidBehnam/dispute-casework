@@ -4,18 +4,22 @@ bearer token's principal."""
 import asyncio
 import json
 import secrets
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TypedDict
 
 import jwt
 from assistant_stream import RunController, create_run
 from assistant_stream.serialization import AssistantTransportResponse
+from cerbos.sdk.grpc.client import AsyncCerbosClient
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dispute_casework.authz import pdp_client
 from dispute_casework.identity import (
     IdentitySettings,
     Principal,
@@ -39,6 +43,16 @@ class ApiSettings(BaseSettings):
     model_config = SettingsConfigDict(frozen=True, hide_input_in_errors=True)
 
     origin_header_secret: SecretStr = Field(min_length=ORIGIN_SECRET_MIN_LENGTH)
+
+
+class State(TypedDict):
+    cerbos: AsyncCerbosClient
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[State]:
+    async with pdp_client() as cerbos:
+        yield {"cerbos": cerbos}
 
 
 def create_app() -> FastAPI:
@@ -78,7 +92,11 @@ def create_app() -> FastAPI:
         except (jwt.PyJWTError, ValidationError) as error:
             raise unauthorized from error
 
-    app = FastAPI(dependencies=[Depends(require_origin_header)], openapi_url=None)
+    app = FastAPI(
+        dependencies=[Depends(require_origin_header)],
+        openapi_url=None,
+        lifespan=lifespan,
+    )
 
     @app.get("/")
     async def index(request: Request) -> Response:
