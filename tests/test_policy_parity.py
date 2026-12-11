@@ -1,8 +1,9 @@
 """The PDP's answers against row security and the tiers, for every role set.
 
 Not compared: the allow-list, which only row security reads (every principal
-here is on it), and the decisions' status and writes_enabled conditions, which
-row security's write policies take on with the approval route.
+here is on it); the decisions' status conditions, which row security's write
+policies take on with the approval route; and writes_enabled, which only the
+PDP reads.
 """
 
 import asyncio
@@ -30,10 +31,10 @@ from test_app_tables import (
     insert,
     visible,
 )
+from test_authz import labels_for
 
 from dispute_casework.authz import (
     ACCESS_LABELS,
-    allowed_labels,
     pdp_client,
     pdp_principal,
     tier_for,
@@ -169,14 +170,6 @@ def assert_refused(
     with pytest.raises(grpc.aio.AioRpcError) as refused:
         pdp_allows(who, action, resources)
     assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
-
-
-def labels_for(who: Principal) -> frozenset[str]:
-    async def ask() -> frozenset[str]:
-        async with pdp_client() as cerbos:
-            return await allowed_labels(cerbos, who)
-
-    return asyncio.run(ask())
 
 
 def creates(connection: Connection[Any], preparer: uuid.UUID) -> bool:
