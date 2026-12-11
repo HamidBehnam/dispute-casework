@@ -85,7 +85,7 @@ addopts = "-m 'not live' --block-network -p no:deepeval -p no:asyncio -p no:repe
 
 [tool.mypy]
 strict = true
-files = ["src", "migrations", "tests", "infra/identity/personas.py", "evals"]
+files = ["src", "migrations", "tests", "infra/identity/personas.py", "infra/identity/accounts.py", "evals"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
