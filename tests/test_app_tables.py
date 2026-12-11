@@ -553,14 +553,27 @@ def insert(connection: Connection[Any], table: str, oid: uuid.UUID) -> None:
     connection.execute(statement, parameters)
 
 
+@pytest.mark.parametrize(
+    "oid", [None, pytest.param(APPROVER, id="listed-oid-without-roles")]
+)
 @pytest.mark.parametrize("table", CASE_TABLES)
 def test_without_the_setting_no_app_row_is_visible_or_writable(
-    database: DatabaseSettings, table: str
+    database: DatabaseSettings, table: str, oid: uuid.UUID | None
 ) -> None:
+    """A listed app.oid passes the allow-list, so only the missing app.roles refuses."""
     with connect(database, options="-c role=app_rw") as connection:
+        if oid is not None:
+            connection.execute("SELECT set_config('app.oid', %s, true)", (str(oid),))
         assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"):
             insert(connection, table, APPROVER)
+
+
+def test_without_the_setting_the_allow_list_shows_no_row(
+    database: DatabaseSettings,
+) -> None:
+    with connect(database, options="-c role=app_rw") as connection:
+        assert visible(connection, "app.allowed_users", "oid") == set()
 
 
 def test_a_setting_from_an_earlier_transaction_leaves_nothing_visible(
@@ -582,13 +595,15 @@ def test_a_setting_from_an_earlier_transaction_leaves_nothing_visible(
         assert visible(connection, "app.cases", "case_id") == set()
 
 
+@pytest.mark.parametrize("viewer", [(), ("restricted_viewer",)])
 def test_the_preparer_and_the_approver_write_what_their_roles_allow(
-    database: DatabaseSettings,
+    database: DatabaseSettings, viewer: tuple[str, ...]
 ) -> None:
-    with acting_as(database, PREPARER, "preparer") as connection:
+    """Roles add up: restricted_viewer takes no write from the role it is held with."""
+    with acting_as(database, PREPARER, "preparer", *viewer) as connection:
         for table in ("app.cases", "app.actions", "app.audit_events"):
             insert(connection, table, PREPARER)
-    with acting_as(database, APPROVER, "approver") as connection:
+    with acting_as(database, APPROVER, "approver", *viewer) as connection:
         for table in ("app.approvals", "app.audit_events"):
             insert(connection, table, APPROVER)
 
