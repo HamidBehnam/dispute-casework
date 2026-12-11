@@ -139,6 +139,7 @@ def test_each_tier_sees_exactly_its_labels(
 
 ROW_SECURITY = {
     "app.actions": (True, True),
+    "app.allowed_users": (True, False),
     "app.approvals": (True, True),
     "app.audit_events": (True, True),
     "app.cases": (True, True),
