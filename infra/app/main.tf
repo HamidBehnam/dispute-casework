@@ -202,6 +202,21 @@ resource "azurerm_container_app" "dcw" {
     min_replicas = var.min_replicas
     max_replicas = 1
 
+    # Cerbos serves the policies of the backend image the replica runs, so the
+    # start-up gate checks the same files the PDP loads.
+    init_container {
+      name    = "policies"
+      image   = local.backend_image
+      cpu     = 0.25
+      memory  = "0.5Gi"
+      command = ["sh", "-c", "cp -R /app/src/dispute_casework/policies/_schemas /app/src/dispute_casework/policies/*.yaml /policies/"]
+
+      volume_mounts {
+        name = "policies"
+        path = "/policies"
+      }
+    }
+
     container {
       name   = "backend"
       image  = local.backend_image
