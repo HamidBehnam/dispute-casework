@@ -167,8 +167,6 @@ def test_the_assignments_asked_for_are_the_service_principals(
     assert graph.asked_for == "api-principal"
 
 
-# Any exception is caught here and in the next test, and only the stop's own message
-# passes: a crash on the missing part is not a refusal.
 @pytest.mark.parametrize(
     "principal", [None, SimpleNamespace(id=None)], ids=["missing", "without an id"]
 )
@@ -180,8 +178,9 @@ def test_an_incomplete_service_principal_changes_nothing(
     listing(superuser, VIEWER)
     graph = FakeGraph([user(PREPARER)])
     graph.principal = principal
-    with pytest.raises(Exception, match="service principal without an id"):
+    with pytest.raises(Exception, match="service principal without an id") as stop:
         apply(graph, runner)
+    assert stop.type is RuntimeError
     assert listed(superuser) == {VIEWER}
 
 
@@ -196,8 +195,9 @@ def test_an_incomplete_answer_changes_nothing(
     answer: SimpleNamespace | None,
 ) -> None:
     listing(superuser, VIEWER)
-    with pytest.raises(Exception, match="no app-role assignment page"):
+    with pytest.raises(Exception, match="no app-role assignment page") as stop:
         apply(FakeGraph([user(PREPARER)], answer, [user(VIEWER)]), runner)
+    assert stop.type is RuntimeError
     assert listed(superuser) == {VIEWER}
 
 
