@@ -8,6 +8,7 @@ import accounts
 import pytest
 from accounts import AccountSettings, main, run
 from psycopg.conninfo import make_conninfo
+from pydantic import ValidationError
 
 from dispute_casework.database import DatabaseSettings, connect
 
@@ -108,7 +109,10 @@ def test_apply_adds_only_missing_users(
     listing(superuser, PREPARER)
     apply(FakeGraph([user(PREPARER), user(APPROVER), user(VIEWER)]), runner)
     assert listed(superuser) == {PREPARER, APPROVER, VIEWER}
-    assert capsys.readouterr().out.splitlines()[-1] == "2 added, 0 removed"
+    assert capsys.readouterr().out.splitlines() == [
+        "3 assigned users",
+        "2 added, 0 removed",
+    ]
 
 
 def test_apply_removes_unassigned_users(
@@ -119,7 +123,10 @@ def test_apply_removes_unassigned_users(
     listing(superuser, PREPARER, FORMER)
     apply(FakeGraph([user(PREPARER)]), runner)
     assert listed(superuser) == {PREPARER}
-    assert capsys.readouterr().out.splitlines()[-1] == "0 added, 1 removed"
+    assert capsys.readouterr().out.splitlines() == [
+        "1 assigned users",
+        "0 added, 1 removed",
+    ]
 
 
 def test_second_apply_changes_nothing(
@@ -132,7 +139,10 @@ def test_second_apply_changes_nothing(
     capsys.readouterr()
     apply(graph, runner)
     assert listed(superuser) == {PREPARER, APPROVER}
-    assert capsys.readouterr().out.splitlines()[-1] == "0 added, 0 removed"
+    assert capsys.readouterr().out.splitlines() == [
+        "2 assigned users",
+        "0 added, 0 removed",
+    ]
 
 
 def test_plan_changes_nothing(
@@ -143,7 +153,10 @@ def test_plan_changes_nothing(
     listing(superuser, FORMER)
     apply(FakeGraph([user(PREPARER)]), runner, command="plan")
     assert listed(superuser) == {FORMER}
-    assert capsys.readouterr().out.splitlines()[-1] == "1 to add, 1 to remove"
+    assert capsys.readouterr().out.splitlines() == [
+        "1 assigned users",
+        "1 to add, 1 to remove",
+    ]
 
 
 def test_the_assignments_asked_for_are_the_service_principals(
@@ -256,3 +269,13 @@ def test_main_plans_and_applies_in_the_identity_tenant(
     asyncio.run(main("apply"))
     assert listed(superuser) == {PREPARER}
     credential.assert_called_with(tenant_id=SETTINGS.identity_tenant_id)
+
+
+def test_a_missing_variable_does_not_print_the_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("IDENTITY_TENANT_ID", "identity-tenant")
+    monkeypatch.delenv("API_CLIENT_ID", raising=False)
+    with pytest.raises(ValidationError) as error:
+        AccountSettings()
+    assert "identity-tenant" not in str(error.value)
