@@ -134,16 +134,35 @@ def seeded(superuser: DatabaseSettings) -> Iterator[None]:
         )
 
 
+def bind_principal(
+    connection: Connection[Any], oid: uuid.UUID, roles: tuple[str, ...]
+) -> None:
+    connection.execute(
+        "SELECT set_config('app.oid', %s, true), set_config('app.roles', %s, true)",
+        (str(oid), " ".join(roles)),
+    )
+
+
 @contextmanager
 def acting_as(
     database: DatabaseSettings, oid: uuid.UUID, *roles: str
 ) -> Iterator[Connection[Any]]:
     """An app_rw connection whose transaction carries the principal; rolled back."""
     with connect(database, options="-c role=app_rw") as connection:
-        connection.execute(
-            "SELECT set_config('app.oid', %s, true), set_config('app.roles', %s, true)",
-            (str(oid), " ".join(roles)),
-        )
+        bind_principal(connection, oid, roles)
+        yield connection
+        connection.rollback()
+
+
+@contextmanager
+def acting_after(
+    change: str, superuser: DatabaseSettings, oid: uuid.UUID, *roles: str
+) -> Iterator[Connection[Any]]:
+    """As acting_as, after a change made past row security in the same transaction."""
+    with connect(superuser) as connection:
+        connection.execute(change)
+        connection.execute("SET LOCAL ROLE app_rw")
+        bind_principal(connection, oid, roles)
         yield connection
         connection.rollback()
 
@@ -510,6 +529,41 @@ def test_a_principal_off_the_allow_list_creates_no_case(
         pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"),
     ):
         insert(connection, "app.cases", OUTSIDER)
+
+
+def test_a_case_needs_the_principal_itself_on_the_allow_list(
+    superuser: DatabaseSettings,
+) -> None:
+    """With every row of the list shown, only the comparison with the oid refuses."""
+    every_row = "ALTER POLICY allowed_users_self ON app.allowed_users USING (true)"
+    with acting_after(
+        every_row, superuser, OUTSIDER, "preparer", "restricted_viewer"
+    ) as connection:
+        assert PREPARER in visible(connection, "app.allowed_users", "oid")
+        assert visible(connection, "app.cases", "case_id") == set()
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"):
+            insert(connection, "app.cases", OUTSIDER)
+
+
+@pytest.mark.parametrize(
+    ("oid", "role", "table"),
+    [
+        (PREPARER, "preparer", "app.actions"),
+        (APPROVER, "approver", "app.approvals"),
+        (PREPARER, "preparer", "app.audit_events"),
+        (APPROVER, "approver", "app.audit_events"),
+    ],
+)
+def test_a_principal_taken_off_the_allow_list_writes_no_child_row(
+    superuser: DatabaseSettings, oid: uuid.UUID, role: str, table: str
+) -> None:
+    """The same inserts pass while the principal is on the list."""
+    taken_off = f"DELETE FROM app.allowed_users WHERE oid = '{oid}'"
+    with (
+        acting_after(taken_off, superuser, oid, role) as connection,
+        pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"),
+    ):
+        insert(connection, table, oid)
 
 
 def test_the_allow_list_shows_a_principal_only_its_own_row(
