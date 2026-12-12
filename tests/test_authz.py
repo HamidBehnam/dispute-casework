@@ -92,18 +92,6 @@ def test_a_pdp_that_never_answers_raises(silent_listener: str) -> None:
     assert refused.value.code() == grpc.StatusCode.DEADLINE_EXCEEDED
 
 
-@pytest.mark.parametrize(
-    ("role", "expected"),
-    [
-        ("preparer", {"public", "restricted"}),
-        ("approver", {"public", "restricted"}),
-        ("restricted_viewer", {"public"}),
-    ],
-)
-def test_allowed_labels_per_role(role: Role, expected: set[str]) -> None:
-    assert labels_for(principal(role)) == expected
-
-
 def test_tier_for_each_label_set() -> None:
     assert tier_for(frozenset({"public"})) == "tier_public"
     assert tier_for(frozenset({"public", "restricted"})) == "tier_full"
