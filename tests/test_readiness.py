@@ -292,6 +292,26 @@ def test_the_replay_refuses_a_key_it_does_not_honour(
         failures_at(PDP_ADDRESS, write_suite(tmp_path, content))
 
 
+def test_a_denial_of_an_expected_allow_is_a_failure(tmp_path: Path) -> None:
+    probe = suite()
+    probe["resources"]["own"] = case("own", "preparer-2")
+    assert failures_at(PDP_ADDRESS, write_suite(tmp_path, probe)) == [
+        "Probe/view: preparer own view: expected EFFECT_ALLOW, got EFFECT_DENY"
+    ]
+
+
+def test_each_principal_of_a_test_is_asked(tmp_path: Path) -> None:
+    """The policy PDP lets the preparer view their case in review, not the approver."""
+    probe = suite(
+        input={
+            "principals": ["preparer", "approver"],
+            "resources": ["own"],
+            "actions": ["view"],
+        }
+    )
+    assert failures_at(PDP_ADDRESS, write_suite(tmp_path, probe)) == []
+
+
 def test_an_unlisted_action_expects_deny(tmp_path: Path) -> None:
     probe = suite(
         input={
