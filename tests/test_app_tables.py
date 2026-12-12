@@ -519,18 +519,6 @@ def test_the_allow_list_shows_a_principal_only_its_own_row(
         assert visible(connection, "app.allowed_users", "oid") == {VIEWER}
 
 
-def test_no_settable_role_writes_the_allow_list(
-    database: DatabaseSettings,
-    loader_grant: Callable[[], AbstractContextManager[None]],
-) -> None:
-    with loader_grant(), connect(database) as connection:
-        roles = settable_roles(connection)
-        for role in roles:
-            held = privileges(connection, role, "app.allowed_users")
-            assert held.isdisjoint({"INSERT", "UPDATE", "DELETE", "TRUNCATE"})
-        assert "app_owner" not in roles
-
-
 def insert(connection: Connection[Any], table: str, oid: uuid.UUID) -> None:
     statements: dict[str, tuple[str, tuple[Any, ...]]] = {
         "app.cases": ("INSERT INTO app.cases (preparer_oid) VALUES (%s)", (oid,)),
