@@ -1,7 +1,11 @@
 x-cerbos: &cerbos
   # The image, the command and the environment are held equal to the cerbos
-  # container's in infra/app/main.tf. The health check is not the same: Container
-  # Apps probes over HTTP or TCP, Compose runs a command inside the container.
+  # container's in infra/app/main.tf, but for one argument: the deployed PDP does
+  # not watch its files. Here they are the working copy, and an edit must reach
+  # the next test run. The backend reads no policy file: at its start, and only
+  # then, it compares the PDP's answers with the suites of its own package.
+  # The health check is not the same: Container Apps probes over HTTP or TCP,
+  # Compose runs a command inside the container.
   image: ghcr.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4
   command:
     - server
