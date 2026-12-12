@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from accounts import AccountSettings, run
+from psycopg.conninfo import make_conninfo
 
 from dispute_casework.database import DatabaseSettings, connect
 
@@ -65,6 +66,19 @@ def empty_allow_list(superuser: DatabaseSettings) -> Iterator[None]:
     yield
     with connect(superuser) as connection:
         connection.execute("TRUNCATE app.allowed_users")
+
+
+@pytest.fixture
+def member(superuser: DatabaseSettings) -> Iterator[DatabaseSettings]:
+    """A login that can set app_owner and has none of its rights until it does."""
+    login = "dcw_member"
+    with connect(superuser) as connection:
+        connection.execute(f"CREATE ROLE {login} LOGIN PASSWORD '{login}'")
+        connection.execute(f"GRANT app_owner TO {login} WITH INHERIT FALSE")
+    url = superuser.url.get_secret_value()
+    yield DatabaseSettings(url=make_conninfo(url, user=login, password=login))
+    with connect(superuser) as connection:
+        connection.execute(f"DROP ROLE {login}")
 
 
 def listing(superuser: DatabaseSettings, *oids: uuid.UUID) -> None:
@@ -203,3 +217,10 @@ def test_a_user_with_two_roles_is_listed_once(
 ) -> None:
     apply(FakeGraph([user(PREPARER), user(APPROVER)], [user(APPROVER)]), runner)
     assert listed(superuser) == {PREPARER, APPROVER}
+
+
+def test_the_list_is_changed_as_app_owner(
+    member: DatabaseSettings, superuser: DatabaseSettings
+) -> None:
+    apply(FakeGraph([user(PREPARER)]), member)
+    assert listed(superuser) == {PREPARER}
