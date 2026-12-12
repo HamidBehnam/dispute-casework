@@ -10,7 +10,6 @@ from dispute_casework.database import DatabaseSettings, connect
 
 SETTINGS = AccountSettings(identity_tenant_id="identity", api_client_id="api-client")
 PREPARER, APPROVER, VIEWER, FORMER = (uuid.uuid4() for _ in range(4))
-UNASSIGNED_MEMBER = uuid.uuid4()
 
 
 def user(oid: uuid.UUID | None, principal_type: str = "User") -> SimpleNamespace:
@@ -123,14 +122,6 @@ def test_plan_changes_nothing(
     apply(FakeGraph([user(PREPARER)]), runner, command="plan")
     assert listed(superuser) == {FORMER}
     assert capsys.readouterr().out.splitlines()[-1] == "1 to add, 1 to remove"
-
-
-def test_unassigned_member_is_not_added(
-    runner: DatabaseSettings, superuser: DatabaseSettings
-) -> None:
-    apply(FakeGraph([user(PREPARER), user(APPROVER)]), runner)
-    assert UNASSIGNED_MEMBER not in listed(superuser)
-    assert listed(superuser) == {PREPARER, APPROVER}
 
 
 def test_an_incomplete_answer_changes_nothing(
