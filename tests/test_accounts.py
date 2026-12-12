@@ -13,7 +13,7 @@ PREPARER, APPROVER, VIEWER, FORMER = (uuid.uuid4() for _ in range(4))
 UNASSIGNED_MEMBER = uuid.uuid4()
 
 
-def user(oid: uuid.UUID, principal_type: str = "User") -> SimpleNamespace:
+def user(oid: uuid.UUID | None, principal_type: str = "User") -> SimpleNamespace:
     return SimpleNamespace(principal_id=oid, principal_type=principal_type)
 
 
@@ -156,6 +156,15 @@ def test_a_non_user_assignment_changes_nothing(
     listing(superuser, FORMER)
     with pytest.raises(RuntimeError, match="not a user's"):
         apply(FakeGraph([user(PREPARER), user(uuid.uuid4(), "Group")]), runner)
+    assert listed(superuser) == {FORMER}
+
+
+def test_an_assignment_without_a_principal_id_changes_nothing(
+    runner: DatabaseSettings, superuser: DatabaseSettings
+) -> None:
+    listing(superuser, FORMER)
+    with pytest.raises(RuntimeError, match="with no principal id"):
+        apply(FakeGraph([user(PREPARER), user(None)]), runner)
     assert listed(superuser) == {FORMER}
 
 
