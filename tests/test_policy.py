@@ -15,8 +15,9 @@ from cerbos.response.v1.response_pb2 import CheckResourcesResponse
 from cerbos.sdk.grpc.client import CerbosClient
 from google.protobuf import struct_pb2
 
+from dispute_casework.authz import PDP_ADDRESS
+
 ROOT = Path(__file__).parents[1]
-POLICY_PDP = "127.0.0.1:3593"
 FIXTURE_PDP = "127.0.0.1:3595"
 SERVER_ARGS = [
     "server",
@@ -71,7 +72,7 @@ def public_label(label_attributes: Mapping[str, Any]) -> Resource:
 
 @pytest.fixture(scope="module")
 def cerbos() -> Iterator[CerbosClient]:
-    with CerbosClient(POLICY_PDP) as client:
+    with CerbosClient(PDP_ADDRESS) as client:
         yield client
 
 
