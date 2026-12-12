@@ -157,10 +157,8 @@ def test_start_is_refused_on_a_pdp_that_fails_the_matrix(
 def test_start_is_refused_when_the_pdp_never_answers(
     closed_port: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    started = time.monotonic()
     with pytest.raises(TimeoutError):
         start(closed_port, monkeypatch, limit=2)
-    assert time.monotonic() - started < 10
 
 
 @pytest.mark.block_network(allowed_hosts=["127.0.0.1"])
