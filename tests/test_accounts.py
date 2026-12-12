@@ -76,6 +76,7 @@ def member(superuser: DatabaseSettings) -> Iterator[DatabaseSettings]:
     """A login that can set app_owner and has none of its rights until it does."""
     login = "dcw_member"
     with connect(superuser) as connection:
+        connection.execute(f"DROP ROLE IF EXISTS {login}")
         connection.execute(f"CREATE ROLE {login} LOGIN PASSWORD '{login}'")
         connection.execute(f"GRANT app_owner TO {login} WITH INHERIT FALSE")
     url = superuser.url.get_secret_value()
