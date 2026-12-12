@@ -29,6 +29,7 @@ SERVER_ARGS = [
     "--set=audit.file.path=stdout",
     "--set=audit.decisionLogsEnabled=true",
 ]
+WATCH_OFF = "--set=storage.disk.watchForChanges=false"
 VALID_CASE = {
     "preparer": "preparer-1",
     "status": "awaiting_approval",
@@ -92,9 +93,10 @@ def deployed_cerbos() -> dict[str, Any]:
 
 
 def test_pdp_flags_match_the_deployed_container() -> None:
+    """All but one: only the deployed PDP does not watch its policy files."""
     services = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]
     deployed = deployed_cerbos()
-    assert deployed["command"] == SERVER_ARGS
+    assert deployed["command"] == [*SERVER_ARGS, WATCH_OFF]
     assert deployed["environment"] == {"CERBOS_NO_TELEMETRY": "1"}
     for name in ("cerbos", "cerbos-fixture"):
         assert services[name]["command"] == SERVER_ARGS

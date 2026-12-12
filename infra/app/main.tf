@@ -202,8 +202,10 @@ resource "azurerm_container_app" "dcw" {
     min_replicas = var.min_replicas
     max_replicas = 1
 
-    # Cerbos serves the policies of the backend image the replica runs, so the
-    # start-up gate checks the same files the PDP loads.
+    # Cerbos serves the policies of the backend image the replica runs. At its
+    # start the backend compares the PDP's answers with the suites of the same
+    # image; it reads no policy file. The PDP does not watch its files, so until it
+    # restarts it serves the policies those answers came from.
     init_container {
       name    = "policies"
       image   = local.backend_image
@@ -284,6 +286,7 @@ resource "azurerm_container_app" "dcw" {
         "--set=audit.backend=file",
         "--set=audit.file.path=stdout",
         "--set=audit.decisionLogsEnabled=true",
+        "--set=storage.disk.watchForChanges=false",
       ]
       env {
         name  = "CERBOS_NO_TELEMETRY"
