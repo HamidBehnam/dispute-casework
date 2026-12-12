@@ -236,44 +236,94 @@ def unhonoured(message: str, field: str) -> tuple[type[Exception], str]:
     return ValueError, f"{message} sets ['{field}']"
 
 
+REFUSED_KEYS: dict[str, tuple[str, dict[str, Any], tuple[type[Exception], str]]] = {
+    "suite-unknown": ("suite", {"colour": "red"}, UNKNOWN_KEY),
+    "suite-skip": ("suite", {"skip": True}, unhonoured("TestSuite", "skip")),
+    "suite-skip-reason": (
+        "suite",
+        {"skipReason": "x"},
+        unhonoured("TestSuite", "skip_reason"),
+    ),
+    "suite-aux-data": (
+        "suite",
+        {"auxData": {"token": {"jwt": {"sub": "x"}}}},
+        unhonoured("TestSuite", "aux_data"),
+    ),
+    "suite-options": (
+        "suite",
+        {"options": {"lenientScopeSearch": True}},
+        unhonoured("TestSuite", "options"),
+    ),
+    "suite-json-schema": (
+        "suite",
+        {"$schema": "x"},
+        unhonoured("TestSuite", "json_schema"),
+    ),
+    "suite-principal-groups": (
+        "suite",
+        {"principalGroups": {"staff": {"principals": ["preparer"]}}},
+        unhonoured("TestSuite", "principal_groups"),
+    ),
+    "suite-resource-groups": (
+        "suite",
+        {"resourceGroups": {"cases": {"resources": ["own"]}}},
+        unhonoured("TestSuite", "resource_groups"),
+    ),
+    "test-unknown": ("test", {"colour": "red"}, UNKNOWN_KEY),
+    "test-skip": ("test", {"skip": True}, unhonoured("TestTable", "skip")),
+    "test-skip-reason": (
+        "test",
+        {"skipReason": "x"},
+        unhonoured("TestTable", "skip_reason"),
+    ),
+    "test-options": (
+        "test",
+        {"options": {"lenientScopeSearch": True}},
+        unhonoured("TestTable", "options"),
+    ),
+    "input-unknown": ("input", {"colour": "red"}, UNKNOWN_KEY),
+    "input-aux-data": ("input", {"auxData": "token"}, unhonoured("Input", "aux_data")),
+    "input-principal-groups": (
+        "input",
+        {"principalGroups": ["staff"]},
+        unhonoured("Input", "principal_groups"),
+    ),
+    "input-resource-groups": (
+        "input",
+        {"resourceGroups": ["cases"]},
+        unhonoured("Input", "resource_groups"),
+    ),
+    "expectation-unknown": ("expectation", {"colour": "red"}, UNKNOWN_KEY),
+    "expectation-outputs": (
+        "expectation",
+        {"outputs": [{"action": "view", "expected": [{"src": "x", "val": 1}]}]},
+        unhonoured("Expectation", "outputs"),
+    ),
+    "expectation-principals": (
+        "expectation",
+        {"principals": ["preparer"]},
+        unhonoured("Expectation", "principals"),
+    ),
+    "expectation-resources": (
+        "expectation",
+        {"resources": ["own"]},
+        unhonoured("Expectation", "resources"),
+    ),
+    "expectation-principal-groups": (
+        "expectation",
+        {"principalGroups": ["staff"]},
+        unhonoured("Expectation", "principal_groups"),
+    ),
+    "expectation-resource-groups": (
+        "expectation",
+        {"resourceGroups": ["cases"]},
+        unhonoured("Expectation", "resource_groups"),
+    ),
+}
+
+
 @pytest.mark.parametrize(
-    ("level", "field", "refusal"),
-    [
-        ("suite", {"colour": "red"}, UNKNOWN_KEY),
-        ("suite", {"skip": True}, unhonoured("TestSuite", "skip")),
-        (
-            "suite",
-            {"auxData": {"token": {"jwt": {"sub": "x"}}}},
-            unhonoured("TestSuite", "aux_data"),
-        ),
-        (
-            "suite",
-            {"principalGroups": {"staff": {"principals": ["preparer"]}}},
-            unhonoured("TestSuite", "principal_groups"),
-        ),
-        ("test", {"colour": "red"}, UNKNOWN_KEY),
-        ("test", {"skip": True}, unhonoured("TestTable", "skip")),
-        ("input", {"colour": "red"}, UNKNOWN_KEY),
-        ("input", {"auxData": "token"}, unhonoured("Input", "aux_data")),
-        ("expectation", {"colour": "red"}, UNKNOWN_KEY),
-        (
-            "expectation",
-            {"outputs": [{"action": "view", "expected": [{"src": "x", "val": 1}]}]},
-            unhonoured("Expectation", "outputs"),
-        ),
-    ],
-    ids=[
-        "suite-unknown",
-        "suite-skip",
-        "suite-aux-data",
-        "suite-principal-groups",
-        "test-unknown",
-        "test-skip",
-        "input-unknown",
-        "input-aux-data",
-        "expectation-unknown",
-        "expectation-outputs",
-    ],
+    ("level", "field", "refusal"), REFUSED_KEYS.values(), ids=REFUSED_KEYS.keys()
 )
 def test_the_replay_refuses_a_key_it_does_not_honour(
     tmp_path: Path,
