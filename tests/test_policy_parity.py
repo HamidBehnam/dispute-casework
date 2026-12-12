@@ -6,7 +6,6 @@ policies take on with the approval route; and writes_enabled, which only the
 PDP reads.
 """
 
-import asyncio
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
@@ -15,10 +14,6 @@ from typing import Any
 import grpc
 import psycopg
 import pytest
-from cerbos.effect.v1.effect_pb2 import EFFECT_ALLOW
-from cerbos.engine.v1 import engine_pb2
-from cerbos.request.v1.request_pb2 import CheckResourcesRequest
-from google.protobuf.struct_pb2 import Value
 from psycopg import Connection
 from test_app_tables import (
     APPROVER,
@@ -31,14 +26,9 @@ from test_app_tables import (
     insert,
     visible,
 )
-from test_authz import labels_for
+from test_authz import authorize_at, labels_for
 
-from dispute_casework.authz import (
-    ACCESS_LABELS,
-    pdp_client,
-    pdp_principal,
-    tier_for,
-)
+from dispute_casework.authz import ACCESS_LABELS, Case, tier_for
 from dispute_casework.corpus import DEFAULT_SNAPSHOT_DIR, SNAPSHOT_DIR, load
 from dispute_casework.database import DatabaseSettings, connect
 from dispute_casework.foundry import FoundrySettings
@@ -125,51 +115,19 @@ def both_labels_loaded(
         load(database, SNAPSHOT_DIR, settings)
 
 
-def case_resource(
-    case_id: uuid.UUID | str, preparer: uuid.UUID, status: str
-) -> engine_pb2.Resource:
-    return engine_pb2.Resource(
-        kind="case",
-        id=str(case_id),
-        attr={
-            "preparer": Value(string_value=str(preparer)),
-            "status": Value(string_value=status),
-            "writes_enabled": Value(bool_value=True),
-        },
-    )
+def case_for(case_id: uuid.UUID | str, preparer: uuid.UUID, status: str) -> Case:
+    return Case(str(case_id), preparer, status, writes_enabled=True)
 
 
-def pdp_allows(
-    who: Principal, action: str, resources: list[engine_pb2.Resource]
-) -> set[str]:
-    """The IDs of the resources the PDP allows the action on, in one request."""
-
-    async def ask() -> set[str]:
-        async with pdp_client() as cerbos:
-            response = await cerbos.check_resources(
-                pdp_principal(who),
-                [
-                    CheckResourcesRequest.ResourceEntry(
-                        actions=[action], resource=resource
-                    )
-                    for resource in resources
-                ],
-            )
-        return {
-            result.resource.id
-            for result in response.results
-            if result.actions[action] == EFFECT_ALLOW
-        }
-
-    return asyncio.run(ask())
+def pdp_allows(who: Principal, action: str, cases: list[Case]) -> set[str]:
+    return {case.case_id for case in cases if authorize_at(who, action, case)}
 
 
-def assert_refused(
-    who: Principal, action: str, resources: list[engine_pb2.Resource]
-) -> None:
-    with pytest.raises(grpc.aio.AioRpcError) as refused:
-        pdp_allows(who, action, resources)
-    assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+def assert_refused(who: Principal, action: str, cases: list[Case]) -> None:
+    for case in cases:
+        with pytest.raises(grpc.aio.AioRpcError) as refused:
+            authorize_at(who, action, case)
+        assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
 
 
 def creates(connection: Connection[Any], preparer: uuid.UUID) -> bool:
@@ -188,7 +146,7 @@ def test_case_visibility_matches_row_security(
     database: DatabaseSettings, oid: uuid.UUID, roles: tuple[Role, ...]
 ) -> None:
     who = Principal(oid=oid, roles=frozenset(roles))
-    cases = [case_resource(*case) for case in SEEDED_CASES]
+    cases = [case_for(*case) for case in SEEDED_CASES]
     with acting_as(database, oid, *roles) as connection:
         shown = {str(case) for case in visible(connection, "app.cases", "case_id")}
     if roles:
@@ -206,7 +164,7 @@ def test_case_creation_matches_row_security(
     who = Principal(oid=oid, roles=frozenset(roles))
     preparers = {"own": oid, "someone-else's": SOMEONE_ELSE}
     new_cases = [
-        case_resource(name, preparer, "intake") for name, preparer in preparers.items()
+        case_for(name, preparer, "intake") for name, preparer in preparers.items()
     ]
     with acting_as(database, oid, *roles) as connection:
         created = {
