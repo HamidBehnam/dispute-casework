@@ -76,18 +76,30 @@ def cerbos() -> Iterator[CerbosClient]:
         yield client
 
 
-def deployed_cerbos_args() -> list[str]:
+def deployed_cerbos() -> dict[str, Any]:
+    """The cerbos container of infra/app/main.tf, under compose.yaml's keys."""
     main_tf = (ROOT / "infra" / "app" / "main.tf").read_text()
-    block = re.search(r'name\s*=\s*"cerbos".*?args\s*=\s*\[(.*?)\]', main_tf, re.S)
-    assert block is not None
-    return re.findall(r'"([^"]*)"', block.group(1))
+    [container] = re.findall(r'name\s*=\s*"cerbos"\n(.*?)\w+_probe {', main_tf, re.S)
+    [image_local] = re.findall(r"image\s*=\s*local\.(\w+)", container)
+    [image] = re.findall(rf'{image_local}\s*=\s*"(.*?)"\n', main_tf)
+    [args] = re.findall(r"args\s*=\s*\[(.*?)\]", container, re.S)
+    env = re.findall(r'env {\s*name\s*=\s*"(.*?)"\s*value\s*=\s*"(.*?)"', container)
+    return {
+        "image": image,
+        "command": re.findall(r'"(.*?)"', args),
+        "environment": dict(env),
+    }
 
 
 def test_pdp_flags_match_the_deployed_container() -> None:
     services = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]
-    assert services["cerbos"]["command"] == SERVER_ARGS
-    assert services["cerbos-fixture"]["command"] == SERVER_ARGS
-    assert deployed_cerbos_args() == SERVER_ARGS
+    deployed = deployed_cerbos()
+    assert deployed["command"] == SERVER_ARGS
+    assert deployed["environment"] == {"CERBOS_NO_TELEMETRY": "1"}
+    for name in ("cerbos", "cerbos-fixture"):
+        assert services[name]["command"] == SERVER_ARGS
+        assert services[name]["image"] == deployed["image"]
+        assert services[name]["environment"] == deployed["environment"]
 
 
 def test_strict_evaluation_on_the_running_pdp() -> None:
