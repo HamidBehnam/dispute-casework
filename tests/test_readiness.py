@@ -443,12 +443,26 @@ def test_an_answer_of_another_length_than_the_question_is_refused(
         asyncio.run(matrix_failures(cerbos, write_suite(tmp_path, probe)))
 
 
+def suite_of(count: int, kind: str) -> dict[str, Any]:
+    """One test of this many resources or actions, every one expected to be denied."""
+    probe = suite(expected=[])
+    names = [f"{kind}-{n}" for n in range(count)]
+    if kind == "resources":
+        probe["resources"] |= {name: case(name, "preparer-1") for name in names}
+    probe["tests"][0]["input"][kind] = names
+    return probe
+
+
+@pytest.mark.parametrize("kind", ["resources", "actions"])
+def test_a_test_at_the_request_limit_is_asked_in_full(
+    tmp_path: Path, kind: str
+) -> None:
+    """The fixture PDP allows everything, so each case asked is one failure."""
+    suites = write_suite(tmp_path, suite_of(50, kind))
+    assert len(failures_at(FIXTURE_PDP, suites)) == 50
+
+
 @pytest.mark.parametrize("over", ["resources", "actions"])
 def test_a_test_over_the_request_limit_is_refused(tmp_path: Path, over: str) -> None:
-    probe = suite()
-    names = [f"{over}-{n}" for n in range(51)]
-    if over == "resources":
-        probe["resources"] |= {name: case(name, "preparer-1") for name in names}
-    probe["tests"][0]["input"][over] = names
     with pytest.raises(ValueError, match="over the request limit of 50"):
-        failures_at(PDP_ADDRESS, write_suite(tmp_path, probe))
+        failures_at(PDP_ADDRESS, write_suite(tmp_path, suite_of(51, over)))
