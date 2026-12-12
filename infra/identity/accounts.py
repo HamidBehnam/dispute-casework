@@ -43,8 +43,10 @@ async def assigned_users(graph: GraphServiceClient, api_client_id: str) -> set[U
         if not (page and page.value is not None):
             raise RuntimeError("Graph returned no app-role assignment page")
         for assignment in page.value:
-            if assignment.principal_type != "User" or not assignment.principal_id:
+            if assignment.principal_type != "User":
                 raise RuntimeError("Graph returned an assignment that is not a user's")
+            if not assignment.principal_id:
+                raise RuntimeError("Graph returned an assignment with no principal id")
             users.add(assignment.principal_id)
         # An empty page can still carry a nextLink; only its absence ends the read.
         if not page.odata_next_link:
