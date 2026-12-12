@@ -2,9 +2,11 @@ import asyncio
 import uuid
 from collections.abc import Iterator
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
+import accounts
 import pytest
-from accounts import AccountSettings, run
+from accounts import AccountSettings, main, run
 from psycopg.conninfo import make_conninfo
 
 from dispute_casework.database import DatabaseSettings, connect
@@ -224,3 +226,23 @@ def test_the_list_is_changed_as_app_owner(
 ) -> None:
     apply(FakeGraph([user(PREPARER)]), member)
     assert listed(superuser) == {PREPARER}
+
+
+def test_main_plans_and_applies_in_the_identity_tenant(
+    runner: DatabaseSettings,
+    superuser: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    credential = MagicMock()
+    graph = FakeGraph([user(PREPARER)])
+    monkeypatch.setattr(accounts, "AzureCliCredential", credential)
+    monkeypatch.setattr(accounts, "GraphServiceClient", MagicMock(return_value=graph))
+    monkeypatch.setenv("IDENTITY_TENANT_ID", SETTINGS.identity_tenant_id)
+    monkeypatch.setenv("API_CLIENT_ID", SETTINGS.api_client_id)
+    monkeypatch.setenv("DATABASE_URL", runner.url.get_secret_value())
+    listing(superuser, FORMER)
+    asyncio.run(main("plan"))
+    assert listed(superuser) == {FORMER}
+    asyncio.run(main("apply"))
+    assert listed(superuser) == {PREPARER}
+    credential.assert_called_with(tenant_id=SETTINGS.identity_tenant_id)
