@@ -24,6 +24,34 @@ resources:
     kind: case
     id: others-approved
     attr: { preparer: preparer-2, status: approved, writes_enabled: true }
+  intake:
+    kind: case
+    id: intake
+    attr: { preparer: preparer-1, status: intake, writes_enabled: true }
+  triaged:
+    kind: case
+    id: triaged
+    attr: { preparer: preparer-1, status: triaged, writes_enabled: true }
+  in_review:
+    kind: case
+    id: in-review
+    attr: { preparer: preparer-1, status: in_review, writes_enabled: true }
+  returned:
+    kind: case
+    id: returned
+    attr: { preparer: preparer-1, status: returned, writes_enabled: true }
+  rejected:
+    kind: case
+    id: rejected
+    attr: { preparer: preparer-1, status: rejected, writes_enabled: true }
+  executed:
+    kind: case
+    id: executed
+    attr: { preparer: preparer-1, status: executed, writes_enabled: true }
+  closed:
+    kind: case
+    id: closed
+    attr: { preparer: preparer-1, status: closed, writes_enabled: true }
 tests:
   - name: approved-others
     input:
@@ -44,6 +72,45 @@ tests:
       - principal: approver
         resource: waiting
         actions: { execute: EFFECT_DENY, "call:post_action": EFFECT_DENY }
+
+  - name: others-in-each-other-status
+    input:
+      principals: [approver]
+      resources:
+        - intake
+        - triaged
+        - in_review
+        - waiting
+        - returned
+        - rejected
+        - executed
+        - closed
+      actions: [execute, call:post_action]
+    expected:
+      - principal: approver
+        resource: intake
+        actions: &denied { execute: EFFECT_DENY, "call:post_action": EFFECT_DENY }
+      - principal: approver
+        resource: triaged
+        actions: *denied
+      - principal: approver
+        resource: in_review
+        actions: *denied
+      - principal: approver
+        resource: waiting
+        actions: *denied
+      - principal: approver
+        resource: returned
+        actions: *denied
+      - principal: approver
+        resource: rejected
+        actions: *denied
+      - principal: approver
+        resource: executed
+        actions: *denied
+      - principal: approver
+        resource: closed
+        actions: *denied
 
   - name: own-approved
     input:
