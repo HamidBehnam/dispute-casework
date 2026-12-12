@@ -8,13 +8,12 @@ from typing import Any
 
 import pytest
 import yaml
-from cerbos.audit.v1.audit_pb2 import DecisionLogEntry
 from cerbos.effect.v1.effect_pb2 import EFFECT_ALLOW, EFFECT_DENY
 from cerbos.engine.v1.engine_pb2 import Principal, Resource
 from cerbos.request.v1.request_pb2 import CheckResourcesRequest
 from cerbos.response.v1.response_pb2 import CheckResourcesResponse
 from cerbos.sdk.grpc.client import CerbosClient
-from google.protobuf import json_format, struct_pb2
+from google.protobuf import struct_pb2
 
 ROOT = Path(__file__).parents[1]
 POLICY_PDP = "127.0.0.1:3593"
@@ -160,7 +159,7 @@ def test_wrong_type_rejected(cerbos: CerbosClient, name: str, value: Any) -> Non
     assert_rejected_naming(cerbos, VALID_CASE | {name: value}, name)
 
 
-def decision_logged(call_id: str) -> DecisionLogEntry | None:
+def decision_logged(call_id: str) -> dict[str, Any] | None:
     logs = subprocess.run(
         ["docker", "compose", "logs", "--no-log-prefix", "cerbos"],
         cwd=ROOT,
@@ -169,11 +168,9 @@ def decision_logged(call_id: str) -> DecisionLogEntry | None:
         check=True,
     ).stdout
     for line in logs.splitlines():
-        record = json.loads(line)
+        record: dict[str, Any] = json.loads(line)
         if record.get("log.kind") == "decision" and record.get("callId") == call_id:
-            return json_format.ParseDict(
-                record, DecisionLogEntry(), ignore_unknown_fields=True
-            )
+            return record
     return None
 
 
@@ -182,8 +179,8 @@ def test_a_denial_is_logged(cerbos: CerbosClient) -> None:
     assert response.results[0].actions["approve"] == EFFECT_DENY
 
     deadline = time.monotonic() + DECISION_LOG_WAIT_SECONDS
-    while (entry := decision_logged(response.cerbos_call_id)) is None:
+    while (record := decision_logged(response.cerbos_call_id)) is None:
         assert time.monotonic() < deadline, "no decision log line for the call"
         time.sleep(0.5)
-    outputs = entry.check_resources.outputs
-    assert outputs[0].actions["approve"].effect == EFFECT_DENY
+    [output] = record["checkResources"]["outputs"]
+    assert output["actions"]["approve"]["effect"] == "EFFECT_DENY"
