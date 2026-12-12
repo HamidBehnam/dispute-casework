@@ -19,35 +19,41 @@ def user(oid: uuid.UUID | None, principal_type: str = "User") -> SimpleNamespace
 class FakeGraph:
     """The API service principal's app-role assignments, served as numbered pages.
 
-    A page is a list of assignments or None for a missing answer; every page but
-    the last carries a nextLink to the one after it.
+    A page is a list of assignments, or an answer served as it is; every list but
+    the last page carries a nextLink to the page after it.
     """
 
-    def __init__(self, *pages: list[SimpleNamespace] | None) -> None:
+    def __init__(self, *pages: list[SimpleNamespace] | SimpleNamespace | None) -> None:
         self.pages = pages
+        self.principal: SimpleNamespace | None = SimpleNamespace(id="api-principal")
+        self.asked_for: str | None = None
         self.service_principals = SimpleNamespace(
-            by_service_principal_id=lambda _: SimpleNamespace(
-                app_role_assigned_to=SimpleNamespace(
-                    get=lambda: self.page(0), with_url=self.with_url
-                )
-            )
+            by_service_principal_id=self.by_service_principal_id
         )
 
     def service_principals_with_app_id(self, app_id: str) -> SimpleNamespace:
         assert app_id == SETTINGS.api_client_id
 
-        async def get() -> SimpleNamespace:
-            return SimpleNamespace(id="api-principal")
+        async def get() -> SimpleNamespace | None:
+            return self.principal
 
         return SimpleNamespace(get=get)
+
+    def by_service_principal_id(self, principal_id: str) -> SimpleNamespace:
+        self.asked_for = principal_id
+        return SimpleNamespace(
+            app_role_assigned_to=SimpleNamespace(
+                get=lambda: self.page(0), with_url=self.with_url
+            )
+        )
 
     def with_url(self, url: str) -> SimpleNamespace:
         return SimpleNamespace(get=lambda: self.page(int(url.removeprefix("next-"))))
 
     async def page(self, number: int) -> SimpleNamespace | None:
         value = self.pages[number]
-        if value is None:
-            return None
+        if not isinstance(value, list):
+            return value
         last = number == len(self.pages) - 1
         return SimpleNamespace(
             value=value, odata_next_link=None if last else f"next-{number + 1}"
@@ -124,12 +130,45 @@ def test_plan_changes_nothing(
     assert capsys.readouterr().out.splitlines()[-1] == "1 to add, 1 to remove"
 
 
-def test_an_incomplete_answer_changes_nothing(
-    runner: DatabaseSettings, superuser: DatabaseSettings
+def test_the_assignments_asked_for_are_the_service_principals(
+    runner: DatabaseSettings,
+) -> None:
+    graph = FakeGraph([user(PREPARER)])
+    apply(graph, runner)
+    assert graph.asked_for == "api-principal"
+
+
+# Any exception is caught here and in the next test, and only the stop's own message
+# passes: a crash on the missing part is not a refusal.
+@pytest.mark.parametrize(
+    "principal", [None, SimpleNamespace(id=None)], ids=["missing", "without an id"]
+)
+def test_an_incomplete_service_principal_changes_nothing(
+    runner: DatabaseSettings,
+    superuser: DatabaseSettings,
+    principal: SimpleNamespace | None,
 ) -> None:
     listing(superuser, VIEWER)
-    with pytest.raises(RuntimeError, match="no app-role assignment page"):
-        apply(FakeGraph([user(PREPARER)], None, [user(VIEWER)]), runner)
+    graph = FakeGraph([user(PREPARER)])
+    graph.principal = principal
+    with pytest.raises(Exception, match="service principal without an id"):
+        apply(graph, runner)
+    assert listed(superuser) == {VIEWER}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [None, SimpleNamespace(value=None, odata_next_link=None)],
+    ids=["missing", "without a value"],
+)
+def test_an_incomplete_answer_changes_nothing(
+    runner: DatabaseSettings,
+    superuser: DatabaseSettings,
+    answer: SimpleNamespace | None,
+) -> None:
+    listing(superuser, VIEWER)
+    with pytest.raises(Exception, match="no app-role assignment page"):
+        apply(FakeGraph([user(PREPARER)], answer, [user(VIEWER)]), runner)
     assert listed(superuser) == {VIEWER}
 
 
