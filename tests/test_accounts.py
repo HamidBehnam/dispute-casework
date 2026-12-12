@@ -188,6 +188,16 @@ def test_an_incomplete_answer_changes_nothing(
     assert listed(superuser) == {VIEWER}
 
 
+@pytest.mark.parametrize("command", ["plan", "apply"])
+def test_an_answer_without_a_user_changes_nothing(
+    runner: DatabaseSettings, superuser: DatabaseSettings, command: str
+) -> None:
+    listing(superuser, VIEWER)
+    with pytest.raises(RuntimeError, match="^Graph returned no assigned user$"):
+        apply(FakeGraph([], []), runner, command)
+    assert listed(superuser) == {VIEWER}
+
+
 def test_an_empty_page_with_a_next_link_is_followed(
     runner: DatabaseSettings, superuser: DatabaseSettings
 ) -> None:
