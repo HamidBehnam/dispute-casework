@@ -1,9 +1,11 @@
 """The PDP's answers against row security and the tiers, for every role set.
 
-Not compared: the allow-list, which only row security reads (every principal
-here is on it); the decisions' status conditions, which row security's write
-policies take on with the approval route; and writes_enabled, which only the
-PDP reads.
+Compared: the cases a principal views, the cases it creates and the labels it
+reads. Not compared: the allow-list, which only row security reads (every
+principal here is on it); writes_enabled, which only the PDP reads; and every
+other case action. Row security has no policy for most of them, and its approval
+policy admits each status from awaiting_approval on, where the PDP admits that
+one alone.
 """
 
 import uuid
