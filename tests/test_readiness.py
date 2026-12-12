@@ -146,7 +146,7 @@ def test_start_is_refused_on_a_pdp_that_fails_the_matrix(
     )
 
 
-def test_start_is_refused_when_the_pdp_never_answers(
+def test_start_is_refused_when_no_pdp_listens(
     closed_port: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with pytest.raises(TimeoutError):
@@ -273,7 +273,7 @@ def unhonoured(message: str, field: str) -> tuple[type[Exception], str]:
         "expectation-outputs",
     ],
 )
-def test_the_replay_refuses_an_unknown_suite_key(
+def test_the_replay_refuses_a_key_it_does_not_honour(
     tmp_path: Path,
     level: str,
     field: dict[str, Any],
