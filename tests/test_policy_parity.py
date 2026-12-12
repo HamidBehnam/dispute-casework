@@ -34,16 +34,6 @@ from dispute_casework.database import DatabaseSettings, connect
 from dispute_casework.foundry import FoundrySettings
 from dispute_casework.identity import Principal, Role
 
-ROLE_SETS: list[tuple[Role, ...]] = [
-    (),
-    ("preparer",),
-    ("approver",),
-    ("restricted_viewer",),
-    ("preparer", "approver"),
-    ("preparer", "restricted_viewer"),
-    ("approver", "restricted_viewer"),
-    ("preparer", "approver", "restricted_viewer"),
-]
 PRINCIPALS = {
     "preparer": PREPARER,
     "other-preparer": OTHER_PREPARER,
@@ -64,6 +54,7 @@ LABELS_PER_ROLE_SET: dict[tuple[Role, ...], set[str]] = {
     ("approver", "restricted_viewer"): BOTH_LABELS,
     ("preparer", "approver", "restricted_viewer"): BOTH_LABELS,
 }
+ROLE_SETS: list[tuple[Role, ...]] = [(), *LABELS_PER_ROLE_SET]
 
 
 def role_set_id(roles: tuple[Role, ...]) -> str:
