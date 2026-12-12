@@ -82,7 +82,10 @@ async def run(
         raise RuntimeError("Graph returned no assigned user")
     counts = merge(database, users, commit=command == "apply")
     print(f"{len(users)} assigned users")
-    print(f"{counts['INSERT']} to add, {counts['DELETE']} to remove")
+    if command == "apply":
+        print(f"{counts['INSERT']} added, {counts['DELETE']} removed")
+    else:
+        print(f"{counts['INSERT']} to add, {counts['DELETE']} to remove")
 
 
 async def main(command: str) -> None:
