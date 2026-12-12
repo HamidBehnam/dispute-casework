@@ -151,11 +151,11 @@ def test_plan_changes_nothing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     listing(superuser, FORMER)
-    apply(FakeGraph([user(PREPARER)]), runner, command="plan")
+    apply(FakeGraph([user(PREPARER), user(APPROVER)]), runner, command="plan")
     assert listed(superuser) == {FORMER}
     assert capsys.readouterr().out.splitlines() == [
-        "1 assigned users",
-        "1 to add, 1 to remove",
+        "2 assigned users",
+        "2 to add, 1 to remove",
     ]
 
 
