@@ -21,26 +21,19 @@ SUITES = Path(__file__).parent / "policies" / "tests"
 # The server's default batch limit: 50 resources per request, 50 actions each.
 REQUEST_LIMIT = 50
 HONOURED_FIELDS = {
-    "cerbos.policy.v1.TestSuite": {
-        "name",
-        "description",
-        "principals",
-        "resources",
-        "tests",
-    },
-    "cerbos.policy.v1.TestTable": {"name", "description", "input", "expected"},
-    "cerbos.policy.v1.TestTable.Input": {"principals", "resources", "actions"},
-    "cerbos.policy.v1.TestTable.Expectation": {"principal", "resource", "actions"},
+    "TestSuite": {"name", "description", "principals", "resources", "tests"},
+    "TestTable": {"name", "description", "input", "expected"},
+    "Input": {"principals", "resources", "actions"},
+    "Expectation": {"principal", "resource", "actions"},
 }
 
 
 def refuse_unhonoured_fields(message: Message) -> None:
-    descriptor = message.DESCRIPTOR
-    unhonoured = {field.name for field, _ in message.ListFields()} - HONOURED_FIELDS[
-        descriptor.full_name
-    ]
+    name = message.DESCRIPTOR.name
+    set_fields = {field.name for field, _ in message.ListFields()}
+    unhonoured = set_fields - HONOURED_FIELDS[name]
     if unhonoured:
-        raise ValueError(f"{descriptor.name} sets {sorted(unhonoured)}")
+        raise ValueError(f"{name} sets {sorted(unhonoured)}")
 
 
 def read_suite(path: Path) -> TestSuite:
