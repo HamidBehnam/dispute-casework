@@ -6,9 +6,11 @@ import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
+from unittest.mock import create_autospec
 
 import pytest
 import yaml
+from cerbos.effect.v1.effect_pb2 import EFFECT_DENY
 from cerbos.engine.v1 import engine_pb2
 from cerbos.request.v1.request_pb2 import AuxData, CheckResourcesRequest
 from cerbos.response.v1.response_pb2 import CheckResourcesResponse
@@ -368,6 +370,27 @@ def test_results_are_matched_by_position(tmp_path: Path) -> None:
     )
     probe["resources"]["others"]["id"] = "own"
     assert failures_at(PDP_ADDRESS, write_suite(tmp_path, probe)) == []
+
+
+@pytest.mark.parametrize(("answered", "length"), [(1, "shorter"), (3, "longer")])
+def test_an_answer_of_another_length_than_the_question_is_refused(
+    tmp_path: Path, answered: int, length: str
+) -> None:
+    probe = suite(
+        input={
+            "principals": ["preparer"],
+            "resources": ["own", "others"],
+            "actions": ["view"],
+        },
+        expected=[],
+    )
+    denied = CheckResourcesResponse.ResultEntry(actions={"view": EFFECT_DENY})
+    cerbos = create_autospec(AsyncCerbosClient, instance=True)
+    cerbos.check_resources.return_value = CheckResourcesResponse(
+        results=[denied] * answered
+    )
+    with pytest.raises(ValueError, match=length):
+        asyncio.run(matrix_failures(cerbos, write_suite(tmp_path, probe)))
 
 
 @pytest.mark.parametrize("over", ["resources", "actions"])
