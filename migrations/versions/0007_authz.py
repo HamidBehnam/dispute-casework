@@ -72,8 +72,8 @@ def upgrade(
         f" AND {holds('preparer')} AND preparer_oid = {PRINCIPAL})"
     )
 
-    # Roles add up for reading only: a write needs the writing role's own
-    # reach, so restricted_viewer's sight of every case widens no write.
+    # Roles add up for reads and for writes, and each write needs the writing
+    # role's own reach: restricted_viewer's sight of every case widens no write.
     op.execute(
         "ALTER POLICY approvals_insert ON app.approvals"
         f" WITH CHECK ({holds('approver')} AND approver_oid = {PRINCIPAL}"
