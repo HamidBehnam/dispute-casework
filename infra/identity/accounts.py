@@ -8,8 +8,8 @@ Run after personas.py, with IDENTITY_TENANT_ID and API_CLIENT_ID as for it and
 DATABASE_URL naming a login that holds app_owner (the migration runner). Every
 page of assignments is read before the database is touched, and an answer that
 holds no user stops plan and apply alike, so the list is never emptied. It changes
-in one MERGE: apply commits it, plan rolls it back; both print counts only, and a
-second apply changes nothing.
+in one MERGE: apply commits it, plan rolls it back. A run that succeeds prints
+counts only, and a second apply changes nothing.
 """
 
 import argparse
@@ -19,7 +19,7 @@ from uuid import UUID
 
 from azure.identity.aio import AzureCliCredential
 from msgraph.graph_service_client import GraphServiceClient
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dispute_casework.database import DatabaseSettings, connect
 
@@ -27,6 +27,8 @@ GRAPH_SCOPES = ["https://graph.microsoft.com/.default"]
 
 
 class AccountSettings(BaseSettings):
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     identity_tenant_id: str
     api_client_id: str
 
