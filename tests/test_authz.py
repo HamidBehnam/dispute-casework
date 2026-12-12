@@ -2,9 +2,13 @@ import asyncio
 import socket
 import uuid
 from collections.abc import Iterator
+from unittest.mock import create_autospec
 
 import grpc
 import pytest
+from cerbos.effect.v1.effect_pb2 import EFFECT_ALLOW
+from cerbos.response.v1.response_pb2 import CheckResourcesResponse
+from cerbos.sdk.grpc.client import AsyncCerbosClient
 from test_policy import logged_output
 
 from dispute_casework.api import create_app
@@ -97,6 +101,20 @@ def test_a_principal_without_roles_is_refused() -> None:
     with pytest.raises(grpc.aio.AioRpcError) as refused:
         labels_for(principal())
     assert refused.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+
+def test_a_label_without_an_effect_is_not_allowed() -> None:
+    Result = CheckResourcesResponse.ResultEntry
+    cerbos = create_autospec(AsyncCerbosClient, instance=True)
+    cerbos.check_resources.return_value = CheckResourcesResponse(
+        results=[
+            Result(
+                resource=Result.Resource(id="public"), actions={"read": EFFECT_ALLOW}
+            ),
+            Result(resource=Result.Resource(id="restricted")),
+        ]
+    )
+    assert asyncio.run(allowed_labels(cerbos, principal("preparer"))) == {"public"}
 
 
 def test_an_unreachable_pdp_raises(closed_port: str) -> None:
