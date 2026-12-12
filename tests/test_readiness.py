@@ -15,12 +15,11 @@ from cerbos.response.v1.response_pb2 import CheckResourcesResponse
 from cerbos.sdk.grpc.client import AsyncCerbosClient
 from fastapi import FastAPI
 from google.protobuf import json_format
+from test_policy import FIXTURE_PDP
 
 from dispute_casework import api
+from dispute_casework.authz import PDP_ADDRESS
 from dispute_casework.policy_check import SUITES, matrix_failures
-
-POLICY_PDP = "127.0.0.1:3593"
-FIXTURE_PDP = "127.0.0.1:3595"
 
 Question = tuple[Any, ...]
 
@@ -101,13 +100,6 @@ def start(address: str, monkeypatch: pytest.MonkeyPatch, limit: float = 30) -> N
     asyncio.run(bounded())
 
 
-@pytest.fixture
-def closed_port() -> str:
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        port = server.getsockname()[1]
-    return f"127.0.0.1:{port}"
-
-
 def pipe(source: socket.socket, target: socket.socket) -> None:
     while data := source.recv(65536):
         target.sendall(data)
@@ -115,7 +107,8 @@ def pipe(source: socket.socket, target: socket.socket) -> None:
 
 
 def forward(client: socket.socket) -> None:
-    with client, socket.create_connection(("127.0.0.1", 3593)) as upstream:
+    host, port = PDP_ADDRESS.split(":")
+    with client, socket.create_connection((host, int(port))) as upstream:
         back = threading.Thread(target=pipe, args=(upstream, client), daemon=True)
         back.start()
         pipe(client, upstream)
@@ -139,7 +132,7 @@ def late_pdp(closed_port: str) -> str:
 
 
 def test_the_matrix_holds_on_the_live_pdp() -> None:
-    assert failures_at(POLICY_PDP) == []
+    assert failures_at(PDP_ADDRESS) == []
 
 
 def test_start_is_refused_on_a_pdp_that_fails_the_matrix(
@@ -226,7 +219,7 @@ def test_the_gate_asks_every_case_of_every_suite() -> None:
                         ] += 1
 
     async def ask() -> Counter[Question]:
-        cerbos = RecordingClient(POLICY_PDP)
+        cerbos = RecordingClient(PDP_ADDRESS)
         async with cerbos:
             assert await matrix_failures(cerbos) == []
         return cerbos.questions
@@ -296,7 +289,7 @@ def test_the_replay_refuses_an_unknown_suite_key(
     }[level].update(field)
     error, message = refusal
     with pytest.raises(error, match=re.escape(message)):
-        failures_at(POLICY_PDP, write_suite(tmp_path, content))
+        failures_at(PDP_ADDRESS, write_suite(tmp_path, content))
 
 
 def test_an_unlisted_action_expects_deny(tmp_path: Path) -> None:
@@ -330,7 +323,7 @@ def test_a_missing_suite_is_a_failure(tmp_path: Path, written: bool) -> None:
     if written:
         write_suite(tmp_path, suite() | {"tests": []})
     with pytest.raises(ValueError, match="no policy test case"):
-        failures_at(POLICY_PDP, tmp_path)
+        failures_at(PDP_ADDRESS, tmp_path)
 
 
 def test_results_are_matched_by_position(tmp_path: Path) -> None:
@@ -354,7 +347,7 @@ def test_results_are_matched_by_position(tmp_path: Path) -> None:
         ],
     )
     probe["resources"]["others"]["id"] = "own"
-    assert failures_at(POLICY_PDP, write_suite(tmp_path, probe)) == []
+    assert failures_at(PDP_ADDRESS, write_suite(tmp_path, probe)) == []
 
 
 @pytest.mark.parametrize("over", ["resources", "actions"])
@@ -365,4 +358,4 @@ def test_a_test_over_the_request_limit_is_refused(tmp_path: Path, over: str) -> 
         probe["resources"] |= {name: case(name, "preparer-1") for name in names}
     probe["tests"][0]["input"][over] = names
     with pytest.raises(ValueError, match="over the request limit of 50"):
-        failures_at(POLICY_PDP, write_suite(tmp_path, probe))
+        failures_at(PDP_ADDRESS, write_suite(tmp_path, probe))

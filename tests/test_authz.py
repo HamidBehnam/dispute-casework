@@ -59,13 +59,6 @@ def silent_listener() -> Iterator[str]:
         yield f"127.0.0.1:{server.getsockname()[1]}"
 
 
-@pytest.fixture
-def closed_port() -> str:
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        port = server.getsockname()[1]
-    return f"127.0.0.1:{port}"
-
-
 def test_authorize_returns_the_pdp_decision() -> None:
     assert authorize_at(principal("preparer"), "view", case(PREPARER))
     assert not authorize_at(principal("preparer"), "view", case(OTHER_PREPARER))

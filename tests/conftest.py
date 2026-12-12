@@ -13,6 +13,7 @@ os.environ.pop("CONFIDENT_API_KEY", None)
 import asyncio
 import hashlib
 import json
+import socket
 import subprocess
 import threading
 import time
@@ -144,6 +145,14 @@ def no_foundry_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Settings built from keyword arguments still read the environment."""
     monkeypatch.delenv("FOUNDRY_ENDPOINT", raising=False)
     monkeypatch.delenv("FOUNDRY_KEY", raising=False)
+
+
+@pytest.fixture
+def closed_port() -> str:
+    """An address nothing listens on."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+    return f"127.0.0.1:{port}"
 
 
 @pytest.fixture(scope="session")
