@@ -4,7 +4,6 @@ import socket
 import threading
 import time
 from collections import Counter
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -124,7 +123,7 @@ def forward(client: socket.socket) -> None:
 
 
 @pytest.fixture
-def late_pdp(closed_port: str) -> Iterator[str]:
+def late_pdp(closed_port: str) -> str:
     """Starts listening 2 s from now and forwards each connection to the policy PDP."""
     host, port = closed_port.split(":")
 
@@ -136,7 +135,7 @@ def late_pdp(closed_port: str) -> Iterator[str]:
                 threading.Thread(target=forward, args=(client,), daemon=True).start()
 
     threading.Thread(target=serve, daemon=True).start()
-    yield closed_port
+    return closed_port
 
 
 def test_the_matrix_holds_on_the_live_pdp() -> None:
