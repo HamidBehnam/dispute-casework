@@ -20,6 +20,30 @@ resources:
     kind: case
     id: viewers-own
     attr: { preparer: viewer-1, status: in_review, writes_enabled: true }
+  awaiting_approval:
+    kind: case
+    id: awaiting-approval
+    attr: { preparer: preparer-1, status: awaiting_approval, writes_enabled: true }
+  approved:
+    kind: case
+    id: approved
+    attr: { preparer: preparer-1, status: approved, writes_enabled: true }
+  returned:
+    kind: case
+    id: returned
+    attr: { preparer: preparer-1, status: returned, writes_enabled: true }
+  rejected:
+    kind: case
+    id: rejected
+    attr: { preparer: preparer-1, status: rejected, writes_enabled: true }
+  executed:
+    kind: case
+    id: executed
+    attr: { preparer: preparer-1, status: executed, writes_enabled: true }
+  closed:
+    kind: case
+    id: closed
+    attr: { preparer: preparer-1, status: closed, writes_enabled: true }
 tests:
   - name: own
     input:
@@ -70,6 +94,37 @@ tests:
     expected:
       - principal: approver
         resource: approvers_own
+        actions: *denied
+
+  - name: approver-others-in-each-approver-status
+    input:
+      principals: [approver]
+      resources:
+        - awaiting_approval
+        - approved
+        - returned
+        - rejected
+        - executed
+        - closed
+      actions: *writes
+    expected:
+      - principal: approver
+        resource: awaiting_approval
+        actions: *denied
+      - principal: approver
+        resource: approved
+        actions: *denied
+      - principal: approver
+        resource: returned
+        actions: *denied
+      - principal: approver
+        resource: rejected
+        actions: *denied
+      - principal: approver
+        resource: executed
+        actions: *denied
+      - principal: approver
+        resource: closed
         actions: *denied
 
   - name: viewer-denied
