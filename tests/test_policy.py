@@ -160,7 +160,7 @@ def test_wrong_type_rejected(cerbos: CerbosClient, name: str, value: Any) -> Non
     assert_rejected_naming(cerbos, VALID_CASE | {name: value}, name)
 
 
-def decision_logged(call_id: str) -> dict[str, Any] | None:
+def decision_logged(matches: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None:
     logs = subprocess.run(
         ["docker", "compose", "logs", "--no-log-prefix", "cerbos"],
         cwd=ROOT,
@@ -170,18 +170,25 @@ def decision_logged(call_id: str) -> dict[str, Any] | None:
     ).stdout
     for line in logs.splitlines():
         record: dict[str, Any] = json.loads(line)
-        if record.get("log.kind") == "decision" and record.get("callId") == call_id:
+        if record.get("log.kind") == "decision" and matches(record):
             return record
     return None
+
+
+def logged_output(matches: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
+    """The one answer of the first matching decision, waiting for it to be logged."""
+    deadline = time.monotonic() + DECISION_LOG_WAIT_SECONDS
+    while (record := decision_logged(matches)) is None:
+        assert time.monotonic() < deadline, "no decision log line for the call"
+        time.sleep(0.5)
+    output: dict[str, Any]
+    [output] = record["checkResources"]["outputs"]
+    return output
 
 
 def test_a_denial_is_logged(cerbos: CerbosClient) -> None:
     response = check(cerbos, viewer({}), case(VALID_CASE), "approve")
     assert response.results[0].actions["approve"] == EFFECT_DENY
 
-    deadline = time.monotonic() + DECISION_LOG_WAIT_SECONDS
-    while (record := decision_logged(response.cerbos_call_id)) is None:
-        assert time.monotonic() < deadline, "no decision log line for the call"
-        time.sleep(0.5)
-    [output] = record["checkResources"]["outputs"]
+    output = logged_output(lambda record: record["callId"] == response.cerbos_call_id)
     assert output["actions"]["approve"]["effect"] == "EFFECT_DENY"

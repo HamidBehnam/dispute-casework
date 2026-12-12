@@ -5,6 +5,7 @@ from collections.abc import Iterator
 
 import grpc
 import pytest
+from test_policy import logged_output
 
 from dispute_casework.api import create_app
 from dispute_casework.authz import (
@@ -25,13 +26,14 @@ def principal(*roles: Role, oid: uuid.UUID = PREPARER) -> Principal:
     return Principal(oid=oid, roles=frozenset(roles))
 
 
-def case(preparer: uuid.UUID) -> Case:
-    return Case(
-        case_id="case-1",
-        preparer_oid=preparer,
-        status="in_review",
-        writes_enabled=True,
-    )
+def case(
+    preparer: uuid.UUID,
+    status: str = "in_review",
+    *,
+    case_id: str = "case-1",
+    writes_enabled: bool = True,
+) -> Case:
+    return Case(case_id, preparer, status, writes_enabled)
 
 
 def authorize_at(
@@ -62,6 +64,30 @@ def silent_listener() -> Iterator[str]:
 def test_authorize_returns_the_pdp_decision() -> None:
     assert authorize_at(principal("preparer"), "view", case(PREPARER))
     assert not authorize_at(principal("preparer"), "view", case(OTHER_PREPARER))
+
+
+@pytest.mark.parametrize(
+    ("action", "status"), [("approve", "awaiting_approval"), ("execute", "approved")]
+)
+def test_authorize_asks_with_the_write_switch(action: str, status: str) -> None:
+    approver = principal("approver")
+    switched_on = case(OTHER_PREPARER, status, writes_enabled=True)
+    switched_off = case(OTHER_PREPARER, status, writes_enabled=False)
+    assert authorize_at(approver, action, switched_on)
+    assert not authorize_at(approver, action, switched_off)
+
+
+def test_a_kill_switch_denial_is_logged_under_its_case() -> None:
+    case_id = str(uuid.uuid4())
+    switched_off = case(
+        OTHER_PREPARER, "awaiting_approval", case_id=case_id, writes_enabled=False
+    )
+    assert not authorize_at(principal("approver"), "approve", switched_off)
+
+    output = logged_output(
+        lambda record: record["checkResources"]["outputs"][0]["resourceId"] == case_id
+    )
+    assert output["actions"]["approve"]["effect"] == "EFFECT_DENY"
 
 
 def test_a_principal_without_roles_is_refused() -> None:
