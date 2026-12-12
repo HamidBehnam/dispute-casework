@@ -108,7 +108,7 @@ def test_apply_adds_only_missing_users(
     listing(superuser, PREPARER)
     apply(FakeGraph([user(PREPARER), user(APPROVER), user(VIEWER)]), runner)
     assert listed(superuser) == {PREPARER, APPROVER, VIEWER}
-    assert capsys.readouterr().out.splitlines()[-1] == "2 to add, 0 to remove"
+    assert capsys.readouterr().out.splitlines()[-1] == "2 added, 0 removed"
 
 
 def test_apply_removes_unassigned_users(
@@ -119,7 +119,7 @@ def test_apply_removes_unassigned_users(
     listing(superuser, PREPARER, FORMER)
     apply(FakeGraph([user(PREPARER)]), runner)
     assert listed(superuser) == {PREPARER}
-    assert capsys.readouterr().out.splitlines()[-1] == "0 to add, 1 to remove"
+    assert capsys.readouterr().out.splitlines()[-1] == "0 added, 1 removed"
 
 
 def test_second_apply_changes_nothing(
@@ -132,7 +132,7 @@ def test_second_apply_changes_nothing(
     capsys.readouterr()
     apply(graph, runner)
     assert listed(superuser) == {PREPARER, APPROVER}
-    assert capsys.readouterr().out.splitlines()[-1] == "0 to add, 0 to remove"
+    assert capsys.readouterr().out.splitlines()[-1] == "0 added, 0 removed"
 
 
 def test_plan_changes_nothing(
