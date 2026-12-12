@@ -2,18 +2,20 @@ import asyncio
 import socket
 import uuid
 from collections.abc import Iterator
-from unittest.mock import create_autospec
+from unittest.mock import AsyncMock, create_autospec
 
 import grpc
 import pytest
 from cerbos.effect.v1.effect_pb2 import EFFECT_ALLOW
 from cerbos.response.v1.response_pb2 import CheckResourcesResponse
 from cerbos.sdk.grpc.client import AsyncCerbosClient
+from fastapi import FastAPI
 from test_policy import logged_output
 
-from dispute_casework.api import create_app
+from dispute_casework import api
 from dispute_casework.authz import (
     PDP_ADDRESS,
+    PDP_TIMEOUT_SECONDS,
     Case,
     allowed_labels,
     authorize,
@@ -151,7 +153,7 @@ def test_the_lifespan_state_carries_a_pdp_client(
     monkeypatch.setenv("IDENTITY_TENANT_ID", identity.identity_tenant_id)
     monkeypatch.setenv("API_CLIENT_ID", identity.api_client_id)
     monkeypatch.setenv("MCP_CLIENT_ID", identity.mcp_client_id)
-    app = create_app()
+    app = api.create_app()
 
     async def ask() -> bool:
         async with app.router.lifespan_context(app) as state:
@@ -161,3 +163,57 @@ def test_the_lifespan_state_carries_a_pdp_client(
             )
 
     assert asyncio.run(ask())
+
+
+def test_the_lifespan_client_asks_the_pdp_the_gate_checked() -> None:
+    """The fixture PDP allows this view, the policy PDP does not."""
+
+    async def ask() -> bool:
+        async with api.lifespan(FastAPI()) as state:
+            return await authorize(
+                state["cerbos"], principal("preparer"), "view", case(OTHER_PREPARER)
+            )
+
+    assert not asyncio.run(ask())
+
+
+def refusal_after_the_gate(
+    address: str, monkeypatch: pytest.MonkeyPatch
+) -> grpc.StatusCode | None:
+    """How the lifespan's client ends a question to a PDP lost since the gate passed.
+
+    None when the question is still open 2 s past the client's timeout.
+    """
+    monkeypatch.setattr(api, "PDP_ADDRESS", address)
+    monkeypatch.setattr(api, "matrix_failures", AsyncMock(return_value=[]))
+
+    async def ask() -> None:
+        async with (
+            api.lifespan(FastAPI()) as state,
+            asyncio.timeout(PDP_TIMEOUT_SECONDS + 2),
+        ):
+            await authorize(
+                state["cerbos"], principal("preparer"), "view", case(PREPARER)
+            )
+
+    try:
+        asyncio.run(ask())
+    except grpc.aio.AioRpcError as refused:
+        return refused.code()
+    except TimeoutError:
+        return None
+    pytest.fail("the question was answered")
+
+
+def test_the_lifespan_client_raises_at_once_when_the_pdp_is_down(
+    closed_port: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusal = refusal_after_the_gate(closed_port, monkeypatch)
+    assert refusal == grpc.StatusCode.UNAVAILABLE
+
+
+def test_the_lifespan_client_ends_a_question_that_is_never_answered(
+    silent_listener: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusal = refusal_after_the_gate(silent_listener, monkeypatch)
+    assert refusal == grpc.StatusCode.DEADLINE_EXCEEDED
