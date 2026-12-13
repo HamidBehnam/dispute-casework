@@ -11,6 +11,12 @@ updates:
           - pip-audit
           - pytest
           - ruff
+      python-packages:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directory: /
     schedule:
