@@ -30,7 +30,7 @@ The backend verifies a token and reads its roles (ADR 0008), and row security de
     | Approver | `execute`, `call:post_action` | they did not prepare it, it is `approved`, and `writes_enabled` is true |
     | Restricted viewer | `view` | always |
 
-  - `access_label` has one action, `read`: preparers and approvers read `public` and `restricted`, a restricted viewer `public` only.
+  - `access_label` has one action, `read`: preparers and approvers read `public` and `restricted`, a restricted viewer `public` only. An approver checks findings that cite the restricted procedures, so they read what the preparer read.
 - **Ownership is the preparer.** "Assigned" is not part of the model, in the policies or in row security, and no case records an assignee; this answers ADR 0010.
 - **Roles add up.** No rule needs two roles and none denies, so a principal may do what any of its roles allows, and a second role takes nothing away. Each write needs the writing role's own reach: a restricted viewer's sight of every case widens no write.
 - **The kill switch is the attribute `writes_enabled`.** When it is false, `approve`, `execute` and `call:post_action` are denied, and the denial is in the decision log. `return` and `reject` stay open, because they send the case back to a person. The caller reads the switch and passes it in.
@@ -83,12 +83,12 @@ A question about a case, a tool call or a label gets one answer from one set of 
 
 - **A policy engine over checks in the application's code.** The rules are files of their own, tested without the application; every decision is logged in one place; and the backend and the later MCP server ask the same rules.
 - **Cerbos over OPA, OpenFGA and Cedar.** The rules here compare a role with a case's attributes, which Cerbos states in YAML with conditions in CEL, with request schemas and a test runner in the same binary. OPA is the main alternative and would do the job; its policies are written wholly in Rego, a language of its own. OpenFGA is built around relationships, and these rules need one, the preparer. Cedar's partial evaluation, weighed for filtering data by policy, is experimental. Cerbos's query plans counted in its favour for the same use; this step does not need them, as the labels below show.
-- **0.58.0 over 0.55.0.** 0.55.0 compiles two policies with conflicting `scopePermissions` in one scope; 0.56.0 fixed that, and 0.58.0 was the latest release when the pin moved. No policy here has a scope, so the refusal and the CI step that requires it guard a later one.
+- **0.58.0 over 0.55.0.** 0.55.0 compiles two policies with conflicting `scopePermissions` in one scope; 0.56.0 fixed that, and 0.58.0 was the latest release when the pin moved. No policy of the package has a scope, so the refusal and the CI step that requires it guard a later one.
 - **The gRPC client over the HTTP client,** which the vendor keeps for backwards compatibility; it tells new projects to use gRPC.
 - **Labels and a tier over query-plan filters.** A tier's connection already shows exactly its own labels through row security (ADR 0005), so the allowed labels only have to pick the tier; a filter built from the policy would be a second copy of that rule.
 - **A check at start-up over a probe route that replays the tests.** A probe would ask 300 questions at every interval, and it would have to carry the origin header, which ADR 0007 keeps out of every probe.
 - **The vendor's answers over a comparison of files.** The start-up check asks the engine that will decide, so it also catches a policy that was not delivered or schema rejection switched off.
-- **An allow-list over Entra's assignment alone.** Entra refuses a token to a member assigned no role (ADR 0008), but a token already issued is accepted until it expires. The list refuses in the database, on every read and write of a case, from the script's next `apply`.
+- **An allow-list over Entra's assignment alone.** Entra refuses a token to a member assigned no role (ADR 0008), but a token already issued is accepted until it expires, and for the 300 seconds of clock skew after that. The list refuses in the database, on every read and write of a case, from the script's next `apply`.
 - **The allow-list in row security over an attribute in Cerbos.** The database refuses even when the application forgets to ask, and the backend needs no extra read before each question.
 - **Not forced over forced.** The table's one writer is its owner, which no application connection can set; forcing would need a policy that admits the owner to every row, with the same result.
 - **Roles that add up over a restricted viewer that forbids writes.** A role then means the same whatever it is held with, and no rule takes away what another role allows.
