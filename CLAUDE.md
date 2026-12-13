@@ -91,7 +91,7 @@ Never remove:
 ## Dependencies
 
 - A dependency enters only after its version, license, purpose, required accounts and preconditions have been disclosed and approved. A component outside the agreed design is a stop-and-ask.
-- Tools are pinned exactly in `pyproject.toml`. `uv.lock` is committed and CI runs `uv sync --locked`. Upgrades land through Dependabot pull requests or an explicit `uv lock --upgrade-package` commit.
+- Tools are pinned exactly in `pyproject.toml`, except uv, which has a minimum version there and is pinned in the CI workflow and the `Dockerfile`. `uv.lock` is committed and CI runs `uv sync --locked`. Upgrades land through Dependabot pull requests or an explicit `uv lock --upgrade-package` commit.
 - GitHub Actions are pinned by commit SHA with the version in a comment.
 
 ## Git
