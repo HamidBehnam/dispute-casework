@@ -179,9 +179,8 @@ def test_an_incomplete_service_principal_changes_nothing(
     listing(superuser, VIEWER)
     graph = FakeGraph([user(PREPARER)])
     graph.principal = principal
-    with pytest.raises(Exception, match="service principal without an id") as stop:
+    with pytest.raises(RuntimeError, match="service principal without an id"):
         apply(graph, runner)
-    assert stop.type is RuntimeError
     assert listed(superuser) == {VIEWER}
 
 
@@ -196,9 +195,8 @@ def test_an_incomplete_answer_changes_nothing(
     answer: SimpleNamespace | None,
 ) -> None:
     listing(superuser, VIEWER)
-    with pytest.raises(Exception, match="no app-role assignment page") as stop:
+    with pytest.raises(RuntimeError, match="no app-role assignment page"):
         apply(FakeGraph([user(PREPARER)], answer, [user(VIEWER)]), runner)
-    assert stop.type is RuntimeError
     assert listed(superuser) == {VIEWER}
 
 
