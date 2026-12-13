@@ -3,7 +3,7 @@
 Status: Accepted. Supersedes 0007 and 0010 in part:
 - 0007, the "One Container App with four containers" bullet's "Cerbos 0.55.0 pinned by digest with strict evaluation and schema rejection over an empty policies directory" (`infra/app` now pins 0.58.0 and fills the directory from the backend image);
 - 0010, the "principal comes from two transaction-scoped settings" bullet's "so no row is visible" (with `app.oid` set and `app.roles` missing, `app_rw` still sees the principal's own allow-list row);
-- 0010, the visibility table's "every case, and writes nothing" for the restricted viewer (no principal off the allow-list sees a case, whatever its role);
+- 0010, the visibility table's three rows, "the cases they prepared", "cases in `awaiting_approval`, … that they did not prepare" and "every case" (each now holds only for a principal on the allow-list);
 - 0010, the "What each role may insert" bullet's "only a preparer, naming themself as its preparer" (the preparer is also on the allow-list, for an action too), "of an action they can see" and "on a case they can see" (sight alone no longer suffices: the writing role's own reach decides);
 - 0010, the "Grants" bullet's "SELECT on the four tables" (`app_rw` also reads `app.allowed_users`).
 
@@ -13,7 +13,7 @@ The backend verifies a token and reads its roles (ADR 0008), and row security de
 
 ## Decision
 
-- **The engine is Cerbos 0.58.0, pinned by digest, as a sidecar of the backend, which asks it over gRPC on 127.0.0.1:3593.** These settings are the same in `compose.yaml` and in `infra/app`, and a test compares them:
+- **The engine is Cerbos 0.58.0, pinned by digest, as a sidecar of the backend, which asks it over gRPC on 127.0.0.1:3593.** The call is not encrypted; it stays inside the replica, one trust boundary in ADR 0007. These settings are the same in `compose.yaml` and in `infra/app`, and a test compares them:
   - strict evaluation: a rule whose condition errors denies its actions instead of being skipped;
   - schema rejection: a request with an unknown, missing or mistyped attribute is denied;
   - every decision is logged to the container's standard output;
@@ -31,7 +31,7 @@ The backend verifies a token and reads its roles (ADR 0008), and row security de
     | Restricted viewer | `view` | always |
 
   - `access_label` has one action, `read`: preparers and approvers read `public` and `restricted`, a restricted viewer `public` only.
-- **Ownership is the preparer.** "Assigned" is not part of the model, in the policies or in row security; this answers ADR 0010.
+- **Ownership is the preparer.** "Assigned" is not part of the model, in the policies or in row security, and no case records an assignee; this answers ADR 0010.
 - **Roles add up.** No rule needs two roles and none denies, so a principal may do what any of its roles allows, and a second role takes nothing away. Each write needs the writing role's own reach: a restricted viewer's sight of every case widens no write.
 - **The kill switch is the attribute `writes_enabled`.** When it is false, `approve`, `execute` and `call:post_action` are denied, and the denial is in the decision log. `return` and `reject` stay open, because they send the case back to a person. The caller reads the switch and passes it in.
 - **The seam is three functions in `dispute_casework.authz`,** which nothing in the application calls at this step.
@@ -49,9 +49,9 @@ The backend verifies a token and reads its roles (ADR 0008), and row security de
 - **`infra/identity/accounts.py` fills the list** with exactly the users assigned an app role on the API.
   - It reads every page from Microsoft Graph before it touches the database, then changes the list in one `MERGE` as `app_owner`. `plan` rolls it back and `apply` commits it; both print counts only.
   - It stops before any change when the service principal has no ID, a page is missing, an assignment is not a user's or has no principal ID, or no user is assigned.
-- **A parity test compares the engine with row security** for every set of the three roles, the empty one included: the cases a principal views and creates, and the labels it reads against those its tier shows.
-- **The CI workflow compiles the policies and runs their tests** under strict evaluation, and requires the compiler to refuse a fixture in which two policies of one scope set different `scopePermissions`.
-- **On Azure the policies come from the backend image.** In `infra/app` an init container copies the policies and schemas, without the tests, into the volume Cerbos reads. The deployed engine is set not to watch its files, unlike the local one, so it serves what it loaded until it restarts.
+- **A parity test compares the engine with row security** for every set of one or more of the three roles, with principals on the allow-list: the cases a principal views and creates, and the labels it reads against those its tier shows. For a principal with no role it checks that the engine refuses the question about a case and that row security shows and admits none.
+- **`.github/workflows/ci.yml` has three policy steps:** compile the policies and run their tests under strict evaluation, do the same for the fixture engine's policies, and require the compiler to refuse a pair of policies that share a scope and set different `scopePermissions`.
+- **In `infra/app` the policies come from the backend image.** An init container copies the policies and schemas, without the tests, into the volume Cerbos reads. The engine there is set not to watch its files, unlike the local one, so that it serves what it loaded until it restarts.
 - **The database is applied, the containers are not.** Revision 0007 and the first apply of the allow-list were run on psql-dcw-cus on Dec 13, 2026, as the administrators group: 6 users were added and a second plan changed nothing. A read-only catalog comparison with the local database matched; the differences are the creator grant-back rows (ADR 0010) and the login that holds `dcw_service`. `infra/app` is applied at step 18.
 - **Rows of `INVARIANTS.md` that revision 0007 restates,** recorded here because an item leaves that list only through an ADR:
   - forced row security: `app.allowed_users` has row security that is not forced;
@@ -71,22 +71,24 @@ A question about a case, a tool call or a label gets one answer from one set of 
 **What it costs:**
 - **Four direct runtime dependencies:** `cerbos`, `grpcio`, `protobuf` and `pyyaml`. With what they bring, the image gains sixteen packages, `grpcio-tools` among them.
 - **A network call for every decision,** and no decision while the engine is down.
-- **The start-up check runs once.** An engine that restarts later loads its policies again and is not asked again.
+- **The start-up check runs once and does not see every setting.** An engine that restarts later loads its policies again and is not asked again. With strict evaluation off, every answer to the policy tests stays the same; the test that compares the settings and one that asks the fixture engine hold that setting.
 - **A removed preparer leaves their cases behind.** When a preparer is taken off the list, a restricted viewer can read their cases that have not reached approval, and nobody can work them. A later step adds reassignment.
 - **The allow-list covers the case tables only.** Cerbos, the sign-in, the corpus tiers and the mock bank's role do not read it. It changes only when the script is run, so a user unassigned in Entra stays on it until then. It trusts the principal the session sets, as every app policy does (ADR 0010).
 - **`authorize` returns yes or no.** A denial by a rule and one by a schema look the same to the caller, and the engine's call ID, which the decision log carries, is not returned.
 - **Some status rules are in Cerbos alone.** Row security admits an approval in any status from `awaiting_approval` on, where Cerbos admits that one only; ADR 0010 leaves the database's check to step 15. The preparer's rules read no status at all.
 
-**Not shown yet:** an image built for amd64, the start-up check against an engine on Azure, and the init container's delivery and its cost. Until step 18 applies `infra/app`, the deployed container runs what ADR 0007 describes.
+**Not shown yet:** an image built for amd64, the start-up check against an engine on Azure, the init container's delivery and its cost, and the engine on Azure with file watching off. Until step 18 applies `infra/app`, the deployed container runs what ADR 0007 describes.
 
 ## Why it over the alternatives
 
-- **Cerbos over OPA, OpenFGA and Cedar.** The rules here compare a role with a case's attributes, which Cerbos states in YAML, with request schemas and a test runner in the same binary. OPA is the main alternative and would do the job; its policies are written in Rego, a language of its own. OpenFGA is built around relationships, and these rules need one, the preparer. Cedar's partial evaluation, weighed for filtering data by policy, is experimental. Cerbos's query plans counted in its favour for the same use; this step does not need them, as the labels below show.
-- **0.58.0 over 0.55.0.** 0.55.0 compiles two policies with conflicting `scopePermissions` in one scope; 0.56.0 fixed that.
+- **A policy engine over checks in the application's code.** The rules are files of their own, tested without the application; every decision is logged in one place; and the backend and the later MCP server ask the same rules.
+- **Cerbos over OPA, OpenFGA and Cedar.** The rules here compare a role with a case's attributes, which Cerbos states in YAML with conditions in CEL, with request schemas and a test runner in the same binary. OPA is the main alternative and would do the job; its policies are written wholly in Rego, a language of its own. OpenFGA is built around relationships, and these rules need one, the preparer. Cedar's partial evaluation, weighed for filtering data by policy, is experimental. Cerbos's query plans counted in its favour for the same use; this step does not need them, as the labels below show.
+- **0.58.0 over 0.55.0.** 0.55.0 compiles two policies with conflicting `scopePermissions` in one scope; 0.56.0 fixed that, and 0.58.0 was the latest release when the pin moved. No policy here has a scope, so the refusal and the CI step that requires it guard a later one.
 - **The gRPC client over the HTTP client,** which the vendor keeps for backwards compatibility; it tells new projects to use gRPC.
 - **Labels and a tier over query-plan filters.** A tier's connection already shows exactly its own labels through row security (ADR 0005), so the allowed labels only have to pick the tier; a filter built from the policy would be a second copy of that rule.
 - **A check at start-up over a probe route that replays the tests.** A probe would ask 300 questions at every interval, and it would have to carry the origin header, which ADR 0007 keeps out of every probe.
 - **The vendor's answers over a comparison of files.** The start-up check asks the engine that will decide, so it also catches a policy that was not delivered or schema rejection switched off.
+- **An allow-list over Entra's assignment alone.** Entra refuses a token to a member assigned no role (ADR 0008), but a token already issued is accepted until it expires. The list refuses in the database, on every read and write of a case, from the script's next `apply`.
 - **The allow-list in row security over an attribute in Cerbos.** The database refuses even when the application forgets to ask, and the backend needs no extra read before each question.
 - **Not forced over forced.** The table's one writer is its owner, which no application connection can set; forcing would need a policy that admits the owner to every row, with the same result.
 - **Roles that add up over a restricted viewer that forbids writes.** A role then means the same whatever it is held with, and no rule takes away what another role allows.
