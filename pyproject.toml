@@ -54,7 +54,7 @@ dev = [
     "starlette==1.10.0",
     "types-grpcio==1.85.0.20261122",
     "types-PyYAML==6.0.12.20261206",
-    "vcrpy==8.3.0",
+    "vcrpy==9.4.2",
 ]
 provisioning = [
     "azure-keyvault-secrets==4.12.0",
