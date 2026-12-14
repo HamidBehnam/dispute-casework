@@ -17,6 +17,14 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # These four write their version into committed generated files; they move together with those files.
+      - dependency-name: faker
+      - dependency-name: holidays
+      - dependency-name: deepeval
+      - dependency-name: numpy
+      # The rerank client's retry count rests on how cohere 7.2.0 waits; the two move together.
+      - dependency-name: cohere
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -33,6 +41,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # The local pgvector follows the version Azure Database for PostgreSQL offers.
+      - dependency-name: pgvector/pgvector
   - package-ecosystem: terraform
     directory: /infra/bootstrap
     schedule:

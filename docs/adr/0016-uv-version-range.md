@@ -10,7 +10,7 @@ ADR 0001 pinned uv to one version through `required-version`, and uv exits with 
 
 - `required-version` is `>=0.13.7`: the version Dependabot ships, and the lowest one shown to work on this repository. It has no upper bound.
 - CI installs uv 0.13.13, set by the `version` input of the setup action. The image copies uv 0.13.13 from its official image, pinned by tag and digest in the `Dockerfile`.
-- Dependabot's weekly minor and patch updates of the Python packages outside `dev-tools` form one group, `python-packages`. A major update of such a package comes as its own pull request, and no group applies to security updates.
+- Dependabot's weekly minor and patch updates of the Python packages outside `dev-tools` form one group, `python-packages`. A major update of such a package comes as its own pull request, and no group applies to security updates; a package that `dependabot.yml` ignores gets no version-update pull request.
 
 ## What it does
 
