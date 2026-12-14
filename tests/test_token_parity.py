@@ -1,6 +1,6 @@
 """The same token fixtures through parse_token (PyJWT) and FastMCP's JWTVerifier.
 
-FastMCP 4.2.2's JWTVerifier never reads iat and checks exp and nbf only when they
+FastMCP 4.2.8's JWTVerifier never reads iat and checks exp and nbf only when they
 are present (fastmcp/server/auth/providers/jwt.py, load_access_token), so it
 accepts a token without one of them, or with iat in the future, which parse_token
 refuses. Its tolerance is 0 s on exp and 30 s on nbf, against parse_token's 300 s,
