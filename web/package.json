@@ -6,7 +6,7 @@
         "build": "vite build"
     },
     "dependencies": {
-        "@azure/msal-browser": "5.31.1"
+        "@azure/msal-browser": "5.31.2"
     },
     "devDependencies": {
         "vite": "8.4.2"
