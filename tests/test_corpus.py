@@ -4,6 +4,7 @@ import shutil
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock
@@ -12,7 +13,13 @@ import numpy as np
 import numpy.typing as npt
 import psycopg
 import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from langchain_postgres import PGVectorStore
+from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
 
 from dispute_casework import corpus
 from dispute_casework.corpus import (
@@ -27,7 +34,13 @@ from dispute_casework.corpus import (
     verified_manifest,
 )
 from dispute_casework.corpus_build import EMBEDDING_DEPLOYMENT_VERSION, chunks_jsonl
-from dispute_casework.database import LOADER, TIERS, DatabaseSettings, connect
+from dispute_casework.database import (
+    LOADER,
+    TIERS,
+    DatabaseSettings,
+    connect,
+    engine,
+)
 from dispute_casework.ecfr import Paragraph, parse_part
 from dispute_casework.foundry import EMBEDDING_DEPLOYMENT, FoundrySettings
 from dispute_casework.procedures import read_procedures
@@ -258,6 +271,22 @@ def test_loaded_table_holds_every_chunk_with_its_metadata(store: PGVectorStore) 
     assert metadata["access_label"] == "public"
 
 
+def test_each_loaded_chunk_carries_its_paragraphs_own_text(
+    store: PGVectorStore,
+) -> None:
+    paragraphs = parse_part(
+        (SNAPSHOT_DIR / "part-1005.xml").read_bytes(),
+        (SNAPSHOT_DIR / "part-1005.html").read_bytes(),
+    )
+    text = {paragraph.paragraph_id: paragraph.text for paragraph in paragraphs}
+    own_texts = {
+        metadata["paragraph_id"]: metadata["own_text"]
+        for metadata in store.get()["metadatas"]
+    }
+    assert len(own_texts) == len(read_corpus(SNAPSHOT_DIR)[1])
+    assert own_texts == {paragraph_id: text[paragraph_id] for paragraph_id in own_texts}
+
+
 def tier_rows(database: DatabaseSettings, tier: str) -> list[tuple[str, str]]:
     with connect(database, options=f"-c role={tier}") as connection:
         return connection.execute(
@@ -287,6 +316,44 @@ def reloaded(
     yield
     with loader_grant():
         load(database, SNAPSHOT_DIR, settings)
+
+
+@pytest.mark.usefixtures("reloaded")
+def test_revision_0009_empties_the_chunks_and_leaves_no_snapshot_active(
+    superuser: DatabaseSettings,
+) -> None:
+    """Run on the loaded corpus with own_text dropped, in a transaction rolled back."""
+    scripts = ScriptDirectory.from_config(
+        Config(toml_file=REPOSITORY / "pyproject.toml")
+    )
+    revision = scripts.get_revision("0009").module
+    owner = create_engine(
+        "postgresql+psycopg://", creator=partial(connect, superuser), poolclass=NullPool
+    )
+    counts = (
+        "SELECT (SELECT count(*) FROM corpus.chunks),"
+        " (SELECT count(*) FROM corpus.corpus_snapshots WHERE active)"
+    )
+    with owner.connect() as connection:
+        transaction = connection.begin()
+        try:
+            connection.exec_driver_sql("SET LOCAL lock_timeout = '10s'")
+            connection.exec_driver_sql("ALTER TABLE corpus.chunks DROP COLUMN own_text")
+            (chunks, active) = connection.exec_driver_sql(counts).one()
+            assert chunks > 0 and active == 1
+            with Operations.context(MigrationContext.configure(connection)):
+                revision.upgrade(
+                    make_engine=partial(engine, superuser, pool_size=1, max_overflow=0),
+                    connect=partial(connect, superuser),
+                )
+            assert tuple(connection.exec_driver_sql(counts).one()) == (0, 0)
+            column = connection.exec_driver_sql(
+                "SELECT attnotnull FROM pg_attribute"
+                " WHERE attrelid = 'corpus.chunks'::regclass AND attname = 'own_text'"
+            ).one()
+            assert tuple(column) == (True,)
+        finally:
+            transaction.rollback()
 
 
 @pytest.mark.usefixtures("reloaded")
@@ -418,6 +485,19 @@ def test_load_refuses_chunk_counts_other_than_the_manifests(tmp_path: Path) -> N
     with pytest.raises(
         ValueError, match="lists \\{'regulation': 741, 'commentary': 1000"
     ):
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_chunk_its_sources_do_not_rebuild(tmp_path: Path) -> None:
+    def edit(chunks: list[dict[str, Any]]) -> None:
+        regulation = next(c for c in chunks if c["paragraph_id"] == "1005.11(c)(1)")
+        regulation["content"] = regulation["content"].replace(
+            "10 business", "9 business"
+        )
+
+    directory = edited_default_copy(tmp_path, edit_chunks=edit)
+    with pytest.raises(ValueError, match=re.escape("1005.11(c)(1) is not the chunk")):
         load(UNREACHED, directory, UNUSED)
 
 

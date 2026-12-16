@@ -24,6 +24,7 @@ METADATA_COLUMNS = [
     "corpus_snapshot",
     "procedure_id",
     "procedure_version",
+    "own_text",
 ]
 TSV_COLUMN = "content_tsv"
 TSV_LANG = "pg_catalog.english"

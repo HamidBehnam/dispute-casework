@@ -27,7 +27,7 @@ import numpy.typing as npt
 from psycopg import Connection
 
 from dispute_casework.database import LOADER, DatabaseSettings, connect, engine
-from dispute_casework.ecfr import ACCESS_LABEL, Paragraph
+from dispute_casework.ecfr import ACCESS_LABEL, Paragraph, parse_part
 from dispute_casework.foundry import (
     EMBEDDING_DEPLOYMENT,
     EMBEDDING_DIMENSIONS,
@@ -127,8 +127,10 @@ def read_corpus(
     directory: Path,
 ) -> tuple[dict[str, Any], list[dict[str, str]], npt.NDArray[np.float32]]:
     """The verified snapshot files, refused unless they match the query path, each
-    record carries its source's label and every procedure record is a reviewed
-    file's paragraph."""
+    record carries its source's label, every procedure record is a reviewed
+    file's paragraph and every record is the chunk its part and procedure files
+    rebuild. Each record gains its paragraph's own text, without the ID, the
+    heading path or the text of other paragraphs."""
     manifest = verified_manifest(directory)
     require_listed(manifest, XML, HTML, CHUNKS, EMBEDDINGS)
     listed = manifest.get("procedures", [])
@@ -199,6 +201,26 @@ def read_corpus(
         fields = expected.get(paragraph_id, {})
         if not fields or {key: chunk.get(key) for key in fields} != fields:
             raise ValueError(f"{paragraph_id} does not match its procedure file")
+    paragraphs = parse_part(
+        (directory / XML).read_bytes(), (directory / HTML).read_bytes()
+    )
+    paragraphs += [p for procedure in procedures for p in procedure.paragraphs(PART)]
+    rebuilt = {
+        paragraph.paragraph_id: (content, paragraph.text)
+        for paragraph, content in zip(
+            paragraphs,
+            chunk_contents(paragraphs, manifest["content_format_version"]),
+            strict=True,
+        )
+    }
+    for chunk in chunks:
+        found = rebuilt.get(chunk["paragraph_id"])
+        if found is None or found[0] != chunk["content"]:
+            raise ValueError(
+                f"{chunk['paragraph_id']} is not the chunk {XML}, {HTML} and"
+                f" {PROCEDURES}/ rebuild"
+            )
+        chunk["own_text"] = found[1]
     vectors = np.load(directory / EMBEDDINGS)
     if (
         vectors.shape != (len(chunks), EMBEDDING_DIMENSIONS)

@@ -102,8 +102,9 @@ def insert_snapshot(
                     "corpus_snapshot": snapshot_id,
                     "procedure_id": f"fixture-{label}",
                     "procedure_version": "1",
+                    "own_text": text,
                 }
-                for paragraph_id, label in labelled
+                for (paragraph_id, label), text in zip(labelled, texts, strict=True)
             ],
             ids=[
                 str(uuid.uuid5(uuid.NAMESPACE_URL, f"{snapshot_id}:{text}"))
@@ -228,10 +229,10 @@ def test_the_login_holds_no_corpus_privilege_without_a_role_while_granted_the_lo
             loader.execute(
                 "INSERT INTO corpus.chunks (chunk_id, content, embedding, content_tsv,"
                 " paragraph_id, part, section, source, legal_status, snapshot,"
-                " access_label, corpus_snapshot) VALUES (gen_random_uuid(), 'probe',"
-                " %s, to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture',"
-                " 'fixture', 'regulation', 'binding', '2026-01-01', 'public',"
-                " 'probe')",
+                " access_label, corpus_snapshot, own_text) VALUES (gen_random_uuid(),"
+                " 'probe', %s, to_tsvector('pg_catalog.english', 'probe'), 'probe',"
+                " 'fixture', 'fixture', 'regulation', 'binding', '2026-01-01',"
+                " 'public', 'probe', 'probe')",
                 (str([0.0] * 1536),),
             )
             rows = loader.execute("SELECT count(*) FROM corpus.chunks").fetchone()
@@ -352,9 +353,10 @@ def test_the_access_label_key_is_enforced_without_a_grant_on_the_labels(
     insert = (
         "INSERT INTO corpus.chunks (chunk_id, content, embedding, content_tsv,"
         " paragraph_id, part, section, source, legal_status, snapshot,"
-        " access_label, corpus_snapshot) VALUES (gen_random_uuid(), 'probe', %s,"
-        " to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture', 'fixture',"
-        " 'regulation', 'binding', '2026-01-01', %s, 'label-probe')"
+        " access_label, corpus_snapshot, own_text) VALUES (gen_random_uuid(),"
+        " 'probe', %s, to_tsvector('pg_catalog.english', 'probe'), 'probe',"
+        " 'fixture', 'fixture', 'regulation', 'binding', '2026-01-01', %s,"
+        " 'label-probe', 'probe')"
     )
     with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
         loader.execute(
@@ -370,10 +372,11 @@ def test_the_access_label_key_is_enforced_without_a_grant_on_the_labels(
 PROBE_CHUNK = (
     "INSERT INTO corpus.chunks (chunk_id, content, embedding, content_tsv,"
     " paragraph_id, part, section, source, legal_status, snapshot, access_label,"
-    " corpus_snapshot, procedure_id, procedure_version) VALUES (gen_random_uuid(),"
-    " 'probe', %(embedding)s, to_tsvector('pg_catalog.english', 'probe'), 'probe',"
-    " 'fixture', 'fixture', 'procedure', 'no_legal_force', '2026-01-01',"
-    " %(access_label)s, %(snapshot)s, %(procedure_id)s, %(procedure_version)s)"
+    " corpus_snapshot, procedure_id, procedure_version, own_text) VALUES"
+    " (gen_random_uuid(), 'probe', %(embedding)s,"
+    " to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture', 'fixture',"
+    " 'procedure', 'no_legal_force', '2026-01-01', %(access_label)s, %(snapshot)s,"
+    " %(procedure_id)s, %(procedure_version)s, %(own_text)s)"
 )
 
 
@@ -402,6 +405,7 @@ def test_a_procedure_chunk_that_is_not_its_reviewed_version_is_refused(
         "embedding": str([0.0] * 1536),
         "snapshot": ACTIVE,
         "procedure_version": "1" if columns["procedure_id"] else None,
+        "own_text": "probe",
     } | columns
     with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
         loader.execute(
@@ -487,6 +491,7 @@ def test_a_chunk_naming_an_unknown_snapshot_is_refused(
         "procedure_id": "fixture-public",
         "procedure_version": "1",
         "access_label": "public",
+        "own_text": "probe",
     }
     with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
         loader.execute(PROBE_CHUNK, values | {"snapshot": ACTIVE})
@@ -494,4 +499,23 @@ def test_a_chunk_naming_an_unknown_snapshot_is_refused(
             psycopg.errors.ForeignKeyViolation, match="chunks_corpus_snapshot_fkey"
         ):
             loader.execute(PROBE_CHUNK, values | {"snapshot": "no-such-snapshot"})
+        loader.rollback()
+
+
+def test_a_chunk_without_its_own_text_is_refused(
+    rows: dict[str, set[str]],
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    values = {
+        "embedding": str([0.0] * 1536),
+        "procedure_id": "fixture-public",
+        "procedure_version": "1",
+        "access_label": "public",
+        "snapshot": ACTIVE,
+    }
+    with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
+        loader.execute(PROBE_CHUNK, values | {"own_text": "probe"})
+        with pytest.raises(psycopg.errors.NotNullViolation, match="own_text"):
+            loader.execute(PROBE_CHUNK, values | {"own_text": None})
         loader.rollback()

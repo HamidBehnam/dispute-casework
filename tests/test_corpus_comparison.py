@@ -8,11 +8,14 @@ N2 ships when it is not worse than N1, by a stated margin, on the fused top 20
 and on the top 5 after rerank.
 """
 
+import asyncio
 import json
+import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from datetime import date
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
@@ -25,9 +28,13 @@ import numpy.typing as npt
 import pytest
 from deepeval.test_case import LLMTestCase
 from langchain_core.documents import Document
-from langchain_postgres import PGEngine, PGVectorStore
-from langchain_postgres.v2.hybrid_search_config import reciprocal_rank_fusion
+from langchain_postgres import Column, PGEngine, PGVectorStore
+from langchain_postgres.v2.hybrid_search_config import (
+    HybridSearchConfig,
+    reciprocal_rank_fusion,
+)
 from langchain_postgres.v2.indexes import DistanceStrategy
+from psycopg import Connection
 from scipy.stats import binomtest, bootstrap
 from test_exit import Outcome, Query, RecallAtK, cell, paragraph_ids, rank, scores
 from test_rls import EMBEDDING, insert_snapshot
@@ -35,19 +42,32 @@ from test_rls import EMBEDDING, insert_snapshot
 from dispute_casework import retrieval
 from dispute_casework.corpus import (
     DEFAULT_SNAPSHOT_DIR,
+    MANIFEST,
     SNAPSHOT,
     SNAPSHOT_DIR,
     activate,
     load,
+    read_corpus,
+    sha256,
     verified_manifest,
 )
-from dispute_casework.database import LOADER, DatabaseSettings, connect
-from dispute_casework.foundry import FoundrySettings, reranker
+from dispute_casework.database import LOADER, DatabaseSettings, connect, engine
+from dispute_casework.ecfr import ACCESS_LABEL
+from dispute_casework.foundry import (
+    EMBEDDING_DIMENSIONS,
+    FoundrySettings,
+    embeddings,
+    reranker,
+)
 from dispute_casework.retrieval import (
     CANDIDATES,
+    ID_COLUMN,
     LEG_TOP_K,
     RRF_K,
+    TABLE,
+    TSV_COLUMN,
     embed,
+    hybrid_config,
     open_store,
     rerank,
     retrieve,
@@ -603,11 +623,172 @@ QUERIES_08 = [
 ]
 
 
-def emptied(superuser: DatabaseSettings) -> None:
-    """A new, empty chunk table, so that every arm's rows lie in the table as
-    they lay when the run was recorded."""
+RECORDED_SCHEMA = "step8"
+RECORDED_TABLE = f"{RECORDED_SCHEMA}.{TABLE}"
+RECORDED_METADATA_COLUMNS = [
+    "paragraph_id",
+    "part",
+    "section",
+    "source",
+    "legal_status",
+    "snapshot",
+    "access_label",
+    "corpus_snapshot",
+    "procedure_id",
+    "procedure_version",
+]
+
+
+def recorded_store(store_engine: PGEngine, settings: FoundrySettings) -> PGVectorStore:
+    """The store configuration of the recorded run, on its table in RECORDED_SCHEMA."""
+    return PGVectorStore.create_sync(
+        store_engine,
+        embeddings(settings),
+        TABLE,
+        schema_name=RECORDED_SCHEMA,
+        id_column=ID_COLUMN,
+        metadata_columns=RECORDED_METADATA_COLUMNS,
+        distance_strategy=DistanceStrategy.COSINE_DISTANCE,
+        hybrid_search_config=hybrid_config(""),
+    )
+
+
+@pytest.fixture(scope="module")
+def recorded_table(runner: DatabaseSettings) -> None:
+    """The chunk table as the run was recorded on it, before own_text, read by
+    tier_full under the chunk table's policy and written by the loader.
+
+    The vendor's searches order tied rows as Postgres returns them, and a wider
+    row moves them, so the recorded run is replayed on these columns.
+    """
+    with connect(runner, autocommit=True) as connection:
+        connection.execute(
+            f"CREATE SCHEMA {RECORDED_SCHEMA} AUTHORIZATION corpus_owner"
+        )
+    runner_engine = engine(runner, pool_size=1, max_overflow=0)
+    try:
+        runner_engine.init_vectorstore_table(
+            TABLE,
+            EMBEDDING_DIMENSIONS,
+            schema_name=RECORDED_SCHEMA,
+            id_column=ID_COLUMN,
+            metadata_columns=[
+                Column("paragraph_id", "TEXT", nullable=False),
+                Column("part", "TEXT", nullable=False),
+                Column("section", "TEXT", nullable=False),
+                Column("source", "TEXT", nullable=False),
+                Column("legal_status", "TEXT", nullable=False),
+                Column("snapshot", "DATE", nullable=False),
+                Column("access_label", "TEXT", nullable=False),
+                Column("corpus_snapshot", "TEXT", nullable=False),
+                Column("procedure_id", "TEXT"),
+                Column("procedure_version", "TEXT"),
+            ],
+            store_metadata=False,
+            overwrite_existing=False,
+            hybrid_search_config=HybridSearchConfig(tsv_column=TSV_COLUMN),
+        )
+    finally:
+        asyncio.run(runner_engine.close())
+    with connect(runner, autocommit=True) as connection:
+        for statement in (
+            f"ALTER TABLE {RECORDED_TABLE} ENABLE ROW LEVEL SECURITY",
+            f"ALTER TABLE {RECORDED_TABLE} FORCE ROW LEVEL SECURITY",
+            f"CREATE POLICY tier_full ON {RECORDED_TABLE} FOR SELECT TO tier_full"
+            " USING (access_label = ANY(ARRAY['public', 'restricted'])"
+            " AND corpus_snapshot = (SELECT snapshot_id FROM corpus.corpus_snapshots"
+            " WHERE active))",
+            f"CREATE POLICY corpus_loader ON {RECORDED_TABLE} FOR ALL TO corpus_loader"
+            " USING (true) WITH CHECK (true)",
+            f"ALTER TABLE {RECORDED_TABLE} OWNER TO corpus_owner",
+            f"GRANT USAGE ON SCHEMA {RECORDED_SCHEMA} TO tier_full, corpus_loader",
+            f"GRANT SELECT, INSERT, UPDATE ON {RECORDED_TABLE} TO corpus_loader",
+            f"GRANT SELECT ON {RECORDED_TABLE} TO tier_full",
+        ):
+            connection.execute(statement)
+
+
+def columns(connection: Connection[Any], table: str) -> list[tuple[str, str, bool]]:
+    return connection.execute(
+        "SELECT attname, format_type(atttypid, atttypmod), attnotnull"
+        " FROM pg_attribute WHERE attrelid = %s::regclass"
+        " AND attnum > 0 AND NOT attisdropped ORDER BY attnum",
+        (table,),
+    ).fetchall()
+
+
+@pytest.mark.usefixtures("recorded_table")
+def test_the_recorded_table_has_the_chunk_tables_columns_before_own_text(
+    superuser: DatabaseSettings,
+) -> None:
     with connect(superuser) as connection:
-        connection.execute("TRUNCATE corpus.chunks")
+        recorded = columns(connection, RECORDED_TABLE)
+        chunks = columns(connection, "corpus.chunks")
+    assert chunks[-1] == ("own_text", "text", True)
+    assert recorded == chunks[:-1]
+
+
+def emptied_and_filled(
+    database: DatabaseSettings,
+    superuser: DatabaseSettings,
+    settings: FoundrySettings,
+    directory: Path,
+) -> None:
+    """The arm's rows alone in the emptied recorded table, so that they lie in it
+    as they lay when the run was recorded, inserted with the IDs and fields `load`
+    gives them; its snapshot is made the active one."""
+    manifest, chunks, vectors = read_corpus(directory)
+    snapshot_id = sha256(directory / MANIFEST)
+    with connect(superuser) as connection:
+        connection.execute(f"TRUNCATE {RECORDED_TABLE}")
+    with connect(database, options=f"-c role={LOADER}") as loader:
+        loader.execute(
+            "INSERT INTO corpus.corpus_snapshots (snapshot_id, ecfr_date)"
+            " VALUES (%s, %s) ON CONFLICT (snapshot_id) DO NOTHING",
+            (snapshot_id, manifest["snapshot"]),
+        )
+        loader.execute(
+            "UPDATE corpus.corpus_snapshots SET active = false"
+            " WHERE active AND snapshot_id <> %s",
+            (snapshot_id,),
+        )
+        loader.execute(
+            "UPDATE corpus.corpus_snapshots SET active = true WHERE snapshot_id = %s",
+            (snapshot_id,),
+        )
+    loader_engine = engine(
+        database, pool_size=1, max_overflow=0, options=f"-c role={LOADER}"
+    )
+    try:
+        recorded_store(loader_engine, settings).add_embeddings(
+            texts=[chunk["content"] for chunk in chunks],
+            embeddings=vectors.tolist(),
+            metadatas=[
+                {
+                    name: chunk[name]
+                    for name in RECORDED_METADATA_COLUMNS
+                    if name in chunk
+                }
+                | {
+                    "snapshot": date.fromisoformat(manifest["snapshot"]),
+                    "access_label": chunk["access_label"]
+                    if chunk["source"] == "procedure"
+                    else ACCESS_LABEL[chunk["source"]],
+                    "corpus_snapshot": snapshot_id,
+                }
+                for chunk in chunks
+            ],
+            ids=[
+                str(
+                    uuid.uuid5(
+                        uuid.NAMESPACE_URL, f"{snapshot_id}:{chunk['paragraph_id']}"
+                    )
+                )
+                for chunk in chunks
+            ],
+        )
+    finally:
+        asyncio.run(loader_engine.close())
 
 
 @pytest.fixture
@@ -617,22 +798,21 @@ def compared_arms(
     loader_grant: Callable[[], AbstractContextManager[None]],
     engines: dict[str, PGEngine],
     settings: FoundrySettings,
+    recorded_table: None,
 ) -> Iterator[dict[str, list[ArmOutcome]]]:
-    """S2, N1 and N2, each loaded alone into an empty table and measured."""
+    """S2, N1 and N2, each alone in the recorded table and measured."""
     vectors = embed(settings, [query.text for query in QUERIES_08])
     measured = {}
     for arm, directory in ARM_DIRECTORIES.items():
-        emptied(superuser)
         with loader_grant():
-            load(database, directory, settings)
+            emptied_and_filled(database, superuser, settings, directory)
         measured[arm] = measure_arm(
-            open_store(engines["tier_full"], settings),
+            recorded_store(engines["tier_full"], settings),
             vectors,
             partial(rerank, settings),
             QUERIES_08,
         )
     yield measured
-    emptied(superuser)
     with loader_grant():
         load(database, SNAPSHOT_DIR, settings)
 
