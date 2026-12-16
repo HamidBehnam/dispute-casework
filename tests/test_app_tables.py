@@ -52,7 +52,7 @@ SEEDED_KEY = "seeded-approval"
 OTHER_KEY = "other-approval"
 
 CASE_TABLES = ["app.cases", "app.actions", "app.approvals", "app.audit_events"]
-APP_TABLES = [*CASE_TABLES, "app.allowed_users"]
+APP_TABLES = [*CASE_TABLES, "app.allowed_users", "app.system_flags"]
 RECORD_TABLES = [
     "bank.accounts",
     "bank.transactions",
@@ -82,9 +82,21 @@ INSERT_COLUMNS = {
         "preparer_oid",
         "decision",
     },
-    "app.audit_events": {"case_id", "actor_oid"},
+    "app.audit_events": {
+        "case_id",
+        "actor_oid",
+        "call_id",
+        "operation",
+        "outcome",
+        "action_id",
+    },
     "app.allowed_users": set(),
+    "app.system_flags": set(),
 }
+AUDIT_EVENT = (
+    "INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation, outcome)"
+    " VALUES (%s, %s, gen_random_uuid(), 'call:account_activity', 'allowed')"
+)
 COLUMN_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "REFERENCES")
 TABLE_PRIVILEGES = ("DELETE", "TRUNCATE", "TRIGGER", "MAINTAIN")
 
@@ -121,10 +133,8 @@ def seeded(superuser: DatabaseSettings) -> Iterator[None]:
                 *(OTHER_ACTION, OTHER_KEY, APPROVER, OTHER_PREPARER),
             ),
         )
-        connection.execute(
-            "INSERT INTO app.audit_events (case_id, actor_oid)"
-            " VALUES (%s, %s), (%s, %s)",
-            (WAITING_CASE, PREPARER, OTHER_CASE, OTHER_PREPARER),
+        connection.cursor().executemany(
+            AUDIT_EVENT, [(WAITING_CASE, PREPARER), (OTHER_CASE, OTHER_PREPARER)]
         )
     yield
     with connect(superuser) as connection:
@@ -354,13 +364,15 @@ def test_app_rw_is_refused_updates_deletes_and_truncates(
             (OWN_CASE, PREPARER),
         ),
         (
-            "INSERT INTO app.audit_events (case_id, actor_oid, occurred_at)"
-            " VALUES (%s, %s, now())",
+            "INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation,"
+            " outcome, occurred_at) VALUES (%s, %s, gen_random_uuid(),"
+            " 'call:account_activity', 'allowed', now())",
             (OWN_CASE, PREPARER),
         ),
         (
-            "INSERT INTO app.audit_events (event_id, case_id, actor_oid)"
-            " VALUES (gen_random_uuid(), %s, %s)",
+            "INSERT INTO app.audit_events (event_id, case_id, actor_oid, call_id,"
+            " operation, outcome) VALUES (gen_random_uuid(), %s, %s,"
+            " gen_random_uuid(), 'call:account_activity', 'allowed')",
             (OWN_CASE, PREPARER),
         ),
     ],
@@ -411,6 +423,104 @@ def test_app_foreign_keys_carry_no_referential_action(
         ("app.approvals", "a", "a"),
         ("app.audit_events", "a", "a"),
     ]
+
+
+def test_a_tool_call_event_carries_its_call(database: DatabaseSettings) -> None:
+    call = uuid.uuid4()
+    with acting_as(database, PREPARER, "preparer") as connection:
+        connection.execute(
+            "INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation,"
+            " outcome, action_id) VALUES (%s, %s, %s, 'call:post_action',"
+            " 'succeeded', %s)",
+            (OWN_CASE, PREPARER, call, IN_REVIEW_ACTION),
+        )
+        event = connection.execute(
+            "SELECT case_id, actor_oid, operation, outcome, action_id"
+            " FROM app.audit_events WHERE call_id = %s",
+            (call,),
+        ).fetchone()
+    assert event == (
+        OWN_CASE,
+        PREPARER,
+        "call:post_action",
+        "succeeded",
+        IN_REVIEW_ACTION,
+    )
+
+
+@pytest.mark.parametrize("column", ["call_id", "operation", "outcome"])
+def test_an_audit_event_without_its_call_is_refused(
+    database: DatabaseSettings, column: str
+) -> None:
+    values = {
+        "case_id": OWN_CASE,
+        "actor_oid": PREPARER,
+        "call_id": uuid.uuid4(),
+        "operation": "call:account_activity",
+        "outcome": "allowed",
+    } | {column: None}
+    with (
+        acting_as(database, PREPARER, "preparer") as connection,
+        pytest.raises(psycopg.errors.NotNullViolation, match=column),
+    ):
+        connection.execute(
+            "INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation,"
+            " outcome) VALUES (%(case_id)s, %(actor_oid)s, %(call_id)s,"
+            " %(operation)s, %(outcome)s)",
+            values,
+        )
+
+
+def test_an_audit_event_with_another_outcome_is_refused(
+    database: DatabaseSettings,
+) -> None:
+    with (
+        acting_as(database, PREPARER, "preparer") as connection,
+        pytest.raises(psycopg.errors.CheckViolation, match="audit_outcome"),
+    ):
+        connection.execute(
+            "INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation,"
+            " outcome) VALUES (%s, %s, gen_random_uuid(), 'call:account_activity',"
+            " 'pending')",
+            (OWN_CASE, PREPARER),
+        )
+
+
+def test_writes_start_switched_off(database: DatabaseSettings) -> None:
+    with connect(database, options="-c role=app_rw") as connection:
+        flags = connection.execute(
+            "SELECT writes_enabled FROM app.system_flags"
+        ).fetchall()
+    assert flags == [(False,)]
+
+
+def test_the_switch_has_exactly_one_row(superuser: DatabaseSettings) -> None:
+    with connect(superuser) as connection:
+        counted = connection.execute("SELECT count(*) FROM app.system_flags")
+        assert counted.fetchone() == (1,)
+        with pytest.raises(
+            psycopg.errors.UniqueViolation, match="system_flags_one_row"
+        ):
+            connection.execute(
+                "INSERT INTO app.system_flags (writes_enabled) VALUES (true)"
+            )
+        connection.rollback()
+
+
+def test_no_settable_role_writes_the_switch(
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    with loader_grant(), connect(database) as connection:
+        for role in settable_roles(connection):
+            assert privileges(connection, role, "app.system_flags") <= {"SELECT"}
+    with (
+        connect(database, options="-c role=app_rw") as connection,
+        pytest.raises(
+            psycopg.errors.InsufficientPrivilege, match="permission denied for table"
+        ),
+    ):
+        connection.execute("UPDATE app.system_flags SET writes_enabled = true")
 
 
 def test_owners(database: DatabaseSettings) -> None:
@@ -586,10 +696,7 @@ def insert(connection: Connection[Any], table: str, oid: uuid.UUID) -> None:
             " preparer_oid, decision) VALUES (%s, %s, %s, %s, 'approve')",
             (WAITING_ACTION, str(uuid.uuid4()), oid, PREPARER),
         ),
-        "app.audit_events": (
-            "INSERT INTO app.audit_events (case_id, actor_oid) VALUES (%s, %s)",
-            (WAITING_CASE, oid),
-        ),
+        "app.audit_events": (AUDIT_EVENT, (WAITING_CASE, oid)),
     }
     statement, parameters = statements[table]
     connection.execute(statement, parameters)
@@ -717,10 +824,7 @@ def assert_audit_event_refused_on_a_visible_case(
     with acting_as(database, oid, *roles) as connection:
         assert case in visible(connection, "app.cases", "case_id")
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"):
-            connection.execute(
-                "INSERT INTO app.audit_events (case_id, actor_oid) VALUES (%s, %s)",
-                (case, oid),
-            )
+            connection.execute(AUDIT_EVENT, (case, oid))
 
 
 def test_an_audit_event_on_an_own_case_needs_the_preparer_role(
@@ -768,10 +872,7 @@ def test_an_approver_cannot_audit_a_case_outside_their_reach(
         acting_as(database, APPROVER, "approver") as connection,
         pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"),
     ):
-        connection.execute(
-            "INSERT INTO app.audit_events (case_id, actor_oid) VALUES (%s, %s)",
-            (OTHER_CASE, APPROVER),
-        )
+        connection.execute(AUDIT_EVENT, (OTHER_CASE, APPROVER))
 
 
 def test_an_audit_event_naming_another_actor_is_refused(
@@ -781,10 +882,7 @@ def test_an_audit_event_naming_another_actor_is_refused(
         acting_as(database, PREPARER, "preparer") as connection,
         pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"),
     ):
-        connection.execute(
-            "INSERT INTO app.audit_events (case_id, actor_oid) VALUES (%s, %s)",
-            (OWN_CASE, STRANGER),
-        )
+        connection.execute(AUDIT_EVENT, (OWN_CASE, STRANGER))
 
 
 def test_an_audit_event_on_a_case_the_actor_cannot_see_is_refused(
@@ -794,10 +892,7 @@ def test_an_audit_event_on_a_case_the_actor_cannot_see_is_refused(
         acting_as(database, PREPARER, "preparer") as connection,
         pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"),
     ):
-        connection.execute(
-            "INSERT INTO app.audit_events (case_id, actor_oid) VALUES (%s, %s)",
-            (OTHER_CASE, PREPARER),
-        )
+        connection.execute(AUDIT_EVENT, (OTHER_CASE, PREPARER))
 
 
 def test_an_action_by_a_principal_without_the_preparer_role_is_refused(

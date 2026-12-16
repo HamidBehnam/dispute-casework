@@ -143,6 +143,7 @@ ROW_SECURITY = {
     "app.approvals": (True, True),
     "app.audit_events": (True, True),
     "app.cases": (True, True),
+    "app.system_flags": (False, False),
     "bank.accounts": (False, False),
     "bank.disputes": (False, False),
     "bank.ledger_entries": (True, True),
