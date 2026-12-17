@@ -22,6 +22,7 @@ import uvicorn
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import McpError, ToolError
 from langchain_postgres import PGVectorStore
+from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -278,7 +279,7 @@ def add_tool(monkeypatch: pytest.MonkeyPatch) -> AddTool:
 
     def add(server: FastMCP, body: Callable[..., Any], name: str = TOOL) -> None:
         server.tool(body, name=name)
-        monkeypatch.setitem(mcp_server.CASE_QUERIES, name, CASE_BY_ID)
+        monkeypatch.setitem(mcp_server.CASE_QUERIES, name, ("case_id", CASE_BY_ID))
 
     return add
 
@@ -925,7 +926,12 @@ def test_the_tool_schemas(base_url: str, token: str) -> None:
             return await client.list_tools()
 
     listed = {tool.name: tool for tool in asyncio.run(tools())}
-    assert set(listed) == {"account_activity", "deadlines", "citation_lookup"}
+    assert set(listed) == {
+        "account_activity",
+        "deadlines",
+        "citation_lookup",
+        "post_action",
+    }
 
     activity = listed["account_activity"]
     assert activity.input_schema["additionalProperties"] is False
@@ -971,6 +977,19 @@ def test_the_tool_schemas(base_url: str, token: str) -> None:
         "corpus_snapshot",
         "procedure_id",
         "procedure_version",
+    }
+
+    post = listed["post_action"]
+    assert post.input_schema["additionalProperties"] is False
+    assert post.input_schema["required"] == ["action_id"]
+    assert post.input_schema["properties"] == {
+        "action_id": {"type": "string", "format": "uuid"}
+    }
+    assert set(post.output_schema["properties"]) == {
+        "token",
+        "amount",
+        "effective_date",
+        "dispute_id",
     }
 
 
@@ -1528,3 +1547,303 @@ def test_rows_name_their_path(base_url: str, token: str, bank: Bank) -> None:
         for row in result["deadlines"]
         if row["not_required_if"]
     } == {"provisional_credit": ["1005.11(c)(2)(i)(A)", "1005.11(c)(2)(i)(B)"]}
+
+
+POST_PATH = "/v1/management_operations"
+ATM_CREDIT = {
+    "kind": "provisional_credit",
+    "account_id": ATM["account_id"],
+    "dispute_id": ATM["dispute_id"],
+    "amount": ATM["amount"],
+}
+ANOTHER_ACCOUNT = next(
+    account["account_id"]
+    for account in SEED["accounts"]
+    if account["account_id"] != ATM["account_id"]
+)
+UNPOSTABLE = "the approved payload cannot be posted"
+UNKNOWN = "the outcome is unknown; call again with the same action"
+
+
+@pytest.fixture
+def approver(token_for: Token) -> str:
+    """The approver who may post the actions on OTHER's approved case."""
+    return token_for(PREPARER, "approver")
+
+
+@pytest.fixture
+def approved(
+    bank_records: None,
+    superuser: DatabaseSettings,
+    switch: Callable[[bool | None], None],
+) -> Iterator[Callable[..., str]]:
+    """Writes an action on OTHER's approved case of the ATM dispute, past row
+    security, with an approval of the given decision or none; writes are switched
+    on."""
+
+    def add(payload: Any = ATM_CREDIT, decision: str | None = "approve") -> str:
+        action_id = str(uuid.uuid4())
+        with connect(superuser) as connection:
+            connection.execute(
+                "INSERT INTO app.actions (action_id, case_id, preparer_oid, payload)"
+                " VALUES (%s, %s, %s, %s)",
+                [action_id, OTHERS_DISPUTE_CASE, OTHER, Jsonb(payload)],
+            )
+            if decision is not None:
+                connection.execute(
+                    "INSERT INTO app.approvals (action_id, idempotency_key,"
+                    " approver_oid, preparer_oid, decision)"
+                    " VALUES (%s, %s, %s, %s, %s)",
+                    [action_id, action_id, PREPARER, OTHER, decision],
+                )
+        return action_id
+
+    switch(True)
+    yield add
+    with connect(superuser) as connection:
+        connection.execute("TRUNCATE bank.ledger_entries, app.approvals, app.actions")
+
+
+def ledger(superuser: DatabaseSettings) -> list[tuple[Any, ...]]:
+    with connect(superuser) as connection:
+        return connection.execute(
+            "SELECT idempotency_key::text, account_id::text, dispute_id::text, amount"
+            " FROM bank.ledger_entries"
+        ).fetchall()
+
+
+def post_events(superuser: DatabaseSettings) -> list[tuple[Any, ...]]:
+    with connect(superuser) as connection:
+        return connection.execute(
+            "SELECT case_id::text, action_id::text, outcome FROM app.audit_events"
+            " ORDER BY occurred_at"
+        ).fetchall()
+
+
+@pytest.mark.usefixtures("server")
+def test_the_switch_off_denies_post_action(
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    switch: Callable[[bool | None], None],
+    bank: Bank,
+) -> None:
+    action_id = approved()
+    switch(False)
+    assert refusal(base_url, approver, "post_action", action_id=action_id) == (
+        "not allowed"
+    )
+    assert bank.requests == []
+    switch(True)
+    assert structured(base_url, approver, "post_action", action_id=action_id)
+
+
+@pytest.mark.usefixtures("server")
+def test_a_missing_switch_row_denies_post_action(
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    switch: Callable[[bool | None], None],
+    bank: Bank,
+) -> None:
+    action_id = approved()
+    switch(None)
+    assert refusal(base_url, approver, "post_action", action_id=action_id) == (
+        "not allowed"
+    )
+    assert bank.requests == []
+    switch(True)
+    assert structured(base_url, approver, "post_action", action_id=action_id)
+
+
+@pytest.mark.usefixtures("server", "approved")
+def test_a_missing_action_is_no_such_case(
+    base_url: str, approver: str, bank: Bank, asked: list[str]
+) -> None:
+    answer = refusal(base_url, approver, "post_action", action_id=str(uuid.uuid4()))
+    assert answer == "no such case"
+    assert asked == bank.requests == []
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize("decision", [None, "return", "reject"])
+def test_an_unapproved_action_is_not_posted(
+    decision: str | None,
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+) -> None:
+    action_id = approved(decision=decision)
+    answer = refusal(base_url, approver, "post_action", action_id=action_id)
+    assert answer == "the action is not approved"
+    assert bank.requests == []
+
+
+@pytest.mark.usefixtures("server")
+def test_a_repeated_post_answers_the_first_entry(
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+    superuser: DatabaseSettings,
+) -> None:
+    action_id = approved()
+    first = structured(base_url, approver, "post_action", action_id=action_id)
+    assert first["token"] == action_id
+    assert first["amount"] == ATM["amount"]
+    assert first["dispute_id"] == ATM["dispute_id"]
+    assert structured(base_url, approver, "post_action", action_id=action_id) == first
+    assert ledger(superuser) == [
+        (action_id, ATM["account_id"], ATM["dispute_id"], ATM["amount"])
+    ]
+    assert post_events(superuser) == [
+        (OTHERS_DISPUTE_CASE, action_id, outcome)
+        for outcome in ("allowed", "succeeded") * 2
+    ]
+
+
+def committed_then_silent(bank: ASGIApp) -> ASGIApp:
+    """The bank posts and commits, and its answer never arrives."""
+
+    async def answer(scope: Scope, receive: Receive, send: Send) -> None:
+        async def lost(message: Any) -> None:
+            pass
+
+        await bank(scope, receive, lost)
+        await asyncio.sleep(3)
+
+    return answer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        Response(status_code=500),
+        Response(status_code=307, headers={"Location": "/"}),
+        JSONResponse({"token": ATM["dispute_id"]}),
+    ],
+    ids=["time-out-after-the-commit", "500", "another-status", "another-model"],
+)
+def test_a_lost_answer_is_answered_by_the_next_call(
+    answer: ASGIApp | None,
+    listener: socket.socket,
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+    superuser: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    action_id = approved()
+    bank.answers[POST_PATH] = answer or committed_then_silent(bank.app)
+    monkeypatch.setattr(mcp_server, "BANK_TIMEOUT_SECONDS", 0.5)
+    with serving(listener):
+        lost = refusal(base_url, approver, "post_action", action_id=action_id)
+        assert lost == UNKNOWN
+        deadline = time.monotonic() + 5
+        while answer is None and not ledger(superuser):
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        bank.answers.clear()
+        result = structured(base_url, approver, "post_action", action_id=action_id)
+    assert result["token"] == action_id
+    assert len(ledger(superuser)) == 1
+    assert [outcome for *_, outcome in post_events(superuser)] == [
+        "allowed",
+        "unknown",
+        "allowed",
+        "succeeded",
+    ]
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("answer", "text"),
+    [
+        (
+            Response(status_code=404),
+            "the bank holds no approved action with this payload",
+        ),
+        (
+            JSONResponse({"detail": "one provisional credit per dispute"}, 400),
+            "the dispute already has a provisional credit",
+        ),
+        (JSONResponse({"detail": [{"type": "uuid_parsing"}]}, 400), REFUSED),
+        (Response(status_code=401), REFUSED),
+        (
+            JSONResponse({"detail": "the token was posted with other fields"}, 422),
+            "this action was posted with other fields",
+        ),
+    ],
+    ids=["404", "400-text", "400-list", "401", "422"],
+)
+def test_each_bank_refusal_is_named(
+    answer: Response,
+    text: str,
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bank.answers[POST_PATH] = answer
+    action_id = approved()
+    assert refusal(base_url, approver, "post_action", action_id=action_id) == text
+    assert logged(caplog) == ([(answer.status_code,)] if text == REFUSED else [])
+    assert [outcome for *_, outcome in post_events(superuser)] == [
+        "allowed",
+        "failed",
+    ]
+
+
+@pytest.mark.usefixtures("server")
+def test_the_banks_own_refusals_are_named(
+    base_url: str, approver: str, approved: Callable[..., str], bank: Bank
+) -> None:
+    elsewhere = approved(ATM_CREDIT | {"account_id": ANOTHER_ACCOUNT})
+    assert refusal(base_url, approver, "post_action", action_id=elsewhere) == (
+        "the bank holds no approved action with this payload"
+    )
+    assert structured(base_url, approver, "post_action", action_id=approved())
+    assert refusal(base_url, approver, "post_action", action_id=approved()) == (
+        "the dispute already has a provisional credit"
+    )
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    "payload",
+    [
+        ATM_CREDIT | {"kind": "fee_reversal"},
+        ATM_CREDIT | {"amount": str(ATM["amount"])},
+        ATM_CREDIT | {"amount": 0},
+        ATM_CREDIT | {"amount": 2**63},
+        ATM_CREDIT | {"memo": "extra"},
+        {key: value for key, value in ATM_CREDIT.items() if key != "account_id"},
+        ATM_CREDIT | {"dispute_id": DISPUTES["billing_error"]["dispute_id"]},
+    ],
+    ids=[
+        "another-kind",
+        "amount-as-text",
+        "no-amount",
+        "amount-past-bigint",
+        "extra-key",
+        "no-account",
+        "another-dispute",
+    ],
+)
+def test_an_unfit_payload_is_not_posted(
+    payload: dict[str, Any],
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+) -> None:
+    action_id = approved(payload)
+    assert refusal(base_url, approver, "post_action", action_id=action_id) == (
+        UNPOSTABLE
+    )
+    assert bank.requests == []
