@@ -134,9 +134,11 @@ def serving(listener: socket.socket) -> Iterator[FastMCP]:
     while not running.started and time.monotonic() < deadline:
         time.sleep(0.01)
     assert running.started
-    yield app.state.fastmcp_server
-    running.should_exit = True
-    thread.join(timeout=10)
+    try:
+        yield app.state.fastmcp_server
+    finally:
+        running.should_exit = True
+        thread.join(timeout=10)
     assert not thread.is_alive()
 
 
@@ -523,8 +525,10 @@ def test_the_tool_matrix(
 def test_a_denied_call_runs_no_body(
     base_url: str, token_for: Token, bodies_run: list[str]
 ) -> None:
-    viewer = token_for(PREPARER, "restricted_viewer")
-    assert refusal(base_url, viewer, TOOL, case_id=CASE) == "not allowed"
+    # An approver may write events on this case, so only the refusal stops the body.
+    approver = token_for(PREPARER, "approver")
+    answer = refusal(base_url, approver, TOOL, case_id=OTHERS_APPROVED_CASE)
+    assert answer == "not allowed"
     assert bodies_run == []
 
 
