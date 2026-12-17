@@ -1,21 +1,36 @@
 """The MCP server on uvicorn at 127.0.0.1, asked over HTTP with tokens signed here."""
 
 import asyncio
+import contextlib
 import socket
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
 import httpx
 import pytest
 import uvicorn
 from fastmcp import Client, FastMCP
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import McpError, ToolError
+from langchain_postgres import PGVectorStore
 
 from dispute_casework import identity as identity_module
-from dispute_casework.identity import IdentitySettings, issuer
-from dispute_casework.mcp_server import create_app
+from dispute_casework import mcp_server
+from dispute_casework.authz import Case, authorize
+from dispute_casework.corpus import (
+    DEFAULT_SNAPSHOT_DIR,
+    SNAPSHOT_DIR,
+    load,
+    read_corpus,
+)
+from dispute_casework.database import DatabaseSettings, connect, role_pool
+from dispute_casework.foundry import FoundrySettings
+from dispute_casework.identity import IdentitySettings, Principal, issuer
+from dispute_casework.mcp_server import CASE_BY_ID, create_app, principal_transaction
 
 pytestmark = pytest.mark.block_network(allowed_hosts=["127.0.0.1"])
 
@@ -31,6 +46,60 @@ INITIALIZE = {
 }
 
 
+# The policy allows a preparer this tool on their own case. Most tests put a body of
+# their own in its place, so the gate is asked a question the policy knows.
+TOOL = "citation_lookup"
+OPERATION = f"call:{TOOL}"
+
+PREPARER = uuid.UUID(int=1)
+OTHER = uuid.UUID(int=2)
+STRANGER = uuid.UUID(int=3)
+STATUSES = ("in_review", "awaiting_approval", "approved")
+CASES = {
+    (preparer, status): uuid.uuid4()
+    for preparer in (PREPARER, OTHER)
+    for status in STATUSES
+}
+CASE = str(CASES[PREPARER, "in_review"])
+OTHERS_CASE = str(CASES[OTHER, "in_review"])
+STRANGERS_CASE = str(uuid.uuid4())
+OTHERS_APPROVED_CASE = str(CASES[OTHER, "approved"])
+CREDIT_PARAGRAPH = "1005.11(c)(2)(i)(A)"
+CREDIT_TEXT = (
+    "(A) The institution requires but does not receive written confirmation within"
+    " 10 business days of an oral notice of error; or"
+)
+
+Token = Callable[..., str]
+AddTool = Callable[..., None]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def seeded(superuser: DatabaseSettings) -> Iterator[None]:
+    """The allow-list and the case rows, written past row security."""
+    with connect(superuser) as connection:
+        connection.cursor().executemany(
+            "INSERT INTO app.allowed_users (oid) VALUES (%s)", [(PREPARER,), (OTHER,)]
+        )
+        connection.cursor().executemany(
+            "INSERT INTO app.cases (case_id, preparer_oid, status) VALUES (%s, %s, %s)",
+            [(case_id, *key) for key, case_id in CASES.items()]
+            + [(STRANGERS_CASE, STRANGER, "in_review")],
+        )
+    yield
+    with connect(superuser) as connection:
+        connection.execute(
+            "TRUNCATE app.approvals, app.audit_events, app.actions, app.cases,"
+            " app.allowed_users"
+        )
+
+
+@pytest.fixture(autouse=True)
+def no_events(superuser: DatabaseSettings) -> None:
+    with connect(superuser) as connection:
+        connection.execute("TRUNCATE app.audit_events")
+
+
 @pytest.fixture
 def listener() -> Iterator[socket.socket]:
     with socket.create_server(("127.0.0.1", 0)) as listener:
@@ -43,18 +112,20 @@ def base_url(
     monkeypatch: pytest.MonkeyPatch,
     identity: IdentitySettings,
     jwks_url: str,
+    database: DatabaseSettings,
 ) -> str:
     base_url = f"http://127.0.0.1:{listener.getsockname()[1]}"
     monkeypatch.setenv("IDENTITY_TENANT_ID", identity.identity_tenant_id)
     monkeypatch.setenv("API_CLIENT_ID", identity.api_client_id)
     monkeypatch.setenv("MCP_CLIENT_ID", identity.mcp_client_id)
     monkeypatch.setenv("MCP_URL", base_url)
+    monkeypatch.setenv("DATABASE_URL", database.url.get_secret_value())
     monkeypatch.setattr(identity_module, "jwks_uri", lambda tenant_id: jwks_url)
     return base_url
 
 
-@pytest.fixture
-def server(listener: socket.socket, base_url: str) -> Iterator[FastMCP]:
+@contextmanager
+def serving(listener: socket.socket) -> Iterator[FastMCP]:
     app = create_app()
     running = uvicorn.Server(uvicorn.Config(app, log_config=None))
     thread = threading.Thread(target=running.run, args=([listener],))
@@ -70,12 +141,119 @@ def server(listener: socket.socket, base_url: str) -> Iterator[FastMCP]:
 
 
 @pytest.fixture
-def token(
+def server(listener: socket.socket, base_url: str) -> Iterator[FastMCP]:
+    with serving(listener) as server:
+        yield server
+
+
+@pytest.fixture
+def token_for(
     identity: IdentitySettings,
     claims: Callable[..., dict[str, Any]],
     sign: Callable[[dict[str, Any]], str],
-) -> str:
-    return sign(claims(identity.mcp_client_id))
+) -> Token:
+    def build(oid: uuid.UUID | str | None, *roles: str) -> str:
+        oid = str(oid) if oid else None
+        return sign(claims(identity.mcp_client_id, oid=oid, roles=list(roles)))
+
+    return build
+
+
+@pytest.fixture
+def token(token_for: Token) -> str:
+    return token_for(PREPARER, "preparer")
+
+
+@pytest.fixture
+def add_tool(monkeypatch: pytest.MonkeyPatch) -> AddTool:
+    """Gives a tool name a body of the test's own, with its case found by case_id."""
+
+    def add(server: FastMCP, body: Callable[..., Any], name: str = TOOL) -> None:
+        server.tool(body, name=name)
+        monkeypatch.setitem(mcp_server.CASE_QUERIES, name, CASE_BY_ID)
+
+    return add
+
+
+@pytest.fixture
+def bodies_run(server: FastMCP, add_tool: AddTool) -> list[str]:
+    """The case IDs the test's own body of TOOL ran for."""
+    ran: list[str] = []
+
+    def probe(case_id: str) -> bool:
+        ran.append(case_id)
+        return True
+
+    add_tool(server, probe)
+    return ran
+
+
+@pytest.fixture
+def asked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The actions the policy engine was asked about."""
+    actions: list[str] = []
+
+    async def recording(
+        cerbos: Any, principal: Principal, action: str, case: Case
+    ) -> bool:
+        actions.append(action)
+        return await authorize(cerbos, principal, action, case)
+
+    monkeypatch.setattr(mcp_server, "authorize", recording)
+    return actions
+
+
+@pytest.fixture
+def without_audit_insert(superuser: DatabaseSettings) -> Iterator[Callable[[], None]]:
+    """Takes app_rw's INSERT on the audit table when called, until the test ends."""
+
+    def revoke() -> None:
+        with connect(superuser) as connection:
+            connection.execute("REVOKE INSERT ON app.audit_events FROM app_rw")
+
+    yield revoke
+    with connect(superuser) as connection:
+        connection.execute(
+            "GRANT INSERT (case_id, actor_oid, call_id, operation, outcome, action_id)"
+            " ON app.audit_events TO app_rw"
+        )
+
+
+def set_switch(superuser: DatabaseSettings, value: bool | None) -> None:
+    """None leaves app.system_flags without its row."""
+    with connect(superuser) as connection:
+        connection.execute("DELETE FROM app.system_flags")
+        if value is not None:
+            connection.execute("INSERT INTO app.system_flags VALUES (%s)", [value])
+
+
+@pytest.fixture
+def switch(superuser: DatabaseSettings) -> Iterator[Callable[[bool | None], None]]:
+    yield lambda value: set_switch(superuser, value)
+    set_switch(superuser, False)
+
+
+def events(superuser: DatabaseSettings) -> list[tuple[Any, ...]]:
+    with connect(superuser) as connection:
+        return connection.execute(
+            "SELECT case_id::text, actor_oid, operation, outcome"
+            " FROM app.audit_events ORDER BY occurred_at"
+        ).fetchall()
+
+
+def call_ids(superuser: DatabaseSettings) -> set[Any]:
+    with connect(superuser) as connection:
+        rows = connection.execute("SELECT call_id FROM app.audit_events").fetchall()
+    return {call_id for (call_id,) in rows}
+
+
+def logged(caplog: pytest.LogCaptureFixture) -> list[tuple[Any, ...]]:
+    """Principal, operation, case and outcome of each line the gate logged."""
+    return [
+        record.args
+        for record in caplog.records
+        if record.name == mcp_server.__name__ and isinstance(record.args, tuple)
+    ]
 
 
 def initialize(base_url: str, **headers: str) -> httpx.Response:
@@ -86,13 +264,23 @@ def initialize(base_url: str, **headers: str) -> httpx.Response:
     )
 
 
-def call(base_url: str, token: str, tool: str, **arguments: Any) -> Any:
+def call(
+    base_url: str, token: str, tool: str, *, timeout: float = 10, **arguments: Any
+) -> Any:
     async def request() -> Any:
         url = f"{base_url}/mcp"
-        async with Client(url, auth=token, mode="2026-07-28", timeout=10) as client:
+        async with Client(
+            url, auth=token, mode="2026-07-28", timeout=timeout
+        ) as client:
             return (await client.call_tool(tool, arguments)).data
 
     return asyncio.run(request())
+
+
+def refusal(base_url: str, token: str, tool: str, **arguments: Any) -> str:
+    with pytest.raises(ToolError) as refused:
+        call(base_url, token, tool, **arguments)
+    return str(refused.value)
 
 
 @pytest.mark.usefixtures("server")
@@ -176,24 +364,584 @@ def test_a_handshake_client_gets_no_session_id(base_url: str, token: str) -> Non
 
 
 def test_a_tool_argument_of_another_type_is_refused(
-    server: FastMCP, base_url: str, token: str
+    server: FastMCP, base_url: str, token: str, add_tool: AddTool
 ) -> None:
-    @server.tool
-    def echo(flag: bool) -> bool:
+    def echo(case_id: str, flag: bool) -> bool:
         return flag
 
-    assert call(base_url, token, "echo", flag=True) is True
-    with pytest.raises(ToolError, match="validation error"):
-        call(base_url, token, "echo", flag="true")
+    add_tool(server, echo)
+    assert call(base_url, token, TOOL, case_id=CASE, flag=True) is True
+    assert "validation error" in refusal(
+        base_url, token, TOOL, case_id=CASE, flag="true"
+    )
 
 
 def test_an_internal_error_is_masked(
-    server: FastMCP, base_url: str, token: str
+    server: FastMCP, base_url: str, token: str, add_tool: AddTool
 ) -> None:
-    @server.tool
-    def fail() -> None:
+    def fail(case_id: str) -> None:
         raise RuntimeError("internal detail")
 
-    with pytest.raises(ToolError) as error:
-        call(base_url, token, "fail")
-    assert "internal detail" not in str(error.value)
+    add_tool(server, fail)
+    assert refusal(base_url, token, TOOL, case_id=CASE) == (
+        f"Error calling tool {TOOL!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("oid", "role"),
+    [(None, "preparer"), ("no-uuid", "preparer"), (PREPARER, "administrator")],
+    ids=["no-oid", "malformed-oid", "unknown-role"],
+)
+def test_claims_that_make_no_principal_are_refused(
+    oid: uuid.UUID | str | None,
+    role: str,
+    base_url: str,
+    token_for: Token,
+    bodies_run: list[str],
+    asked: list[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    answer = refusal(base_url, token_for(oid, role), TOOL, case_id=CASE)
+    assert answer == "the token names no valid principal"
+    assert asked == bodies_run == []
+    assert logged(caplog) == [(None, OPERATION, CASE, "no valid principal")]
+
+
+@pytest.mark.parametrize(
+    "tool", ["account_activity", "deadlines", "citation_lookup", "post_action"]
+)
+def test_each_tool_is_asked_as_its_own_action(
+    tool: str,
+    server: FastMCP,
+    base_url: str,
+    token: str,
+    add_tool: AddTool,
+    asked: list[str],
+) -> None:
+    def body(case_id: str) -> None:
+        pass
+
+    add_tool(server, body, tool)
+    with contextlib.suppress(ToolError):
+        call(base_url, token, tool, case_id=CASE)
+    assert asked == [f"call:{tool}"]
+
+
+def test_a_tool_without_a_case_query_is_refused(
+    server: FastMCP,
+    base_url: str,
+    token: str,
+    asked: list[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ran = []
+
+    @server.tool
+    def unlisted(case_id: str) -> None:
+        ran.append(case_id)
+
+    assert refusal(base_url, token, "unlisted", case_id=CASE) == "not allowed"
+    assert ran == asked == []
+    assert logged(caplog) == [(None, "call:unlisted", CASE, "no case query")]
+
+
+# Rows of the decision table: the caller's roles, then the answer per case.
+OK, DENIED, UNSEEN = "ran", "not allowed", "no such case"
+READS = {
+    "preparer": (OK, OK, UNSEEN, UNSEEN),
+    "approver": (UNSEEN, UNSEEN, UNSEEN, DENIED),
+    "restricted_viewer": (DENIED, DENIED, DENIED, DENIED),
+    "preparer approver": (OK, OK, UNSEEN, DENIED),
+    "preparer restricted_viewer": (OK, OK, DENIED, DENIED),
+    "approver restricted_viewer": (DENIED, DENIED, DENIED, DENIED),
+    "preparer approver restricted_viewer": (OK, OK, DENIED, DENIED),
+}
+READ_CASES = [
+    (PREPARER, "in_review"),
+    (PREPARER, "approved"),
+    (OTHER, "in_review"),
+    (OTHER, "approved"),
+]
+POSTS = {
+    "preparer": (DENIED, DENIED, UNSEEN, UNSEEN, UNSEEN),
+    "approver": (UNSEEN, UNSEEN, UNSEEN, DENIED, OK),
+    "restricted_viewer": (DENIED, DENIED, DENIED, DENIED, DENIED),
+    "preparer approver": (DENIED, DENIED, UNSEEN, DENIED, OK),
+    "preparer restricted_viewer": (DENIED, DENIED, DENIED, DENIED, DENIED),
+    "approver restricted_viewer": (DENIED, DENIED, DENIED, DENIED, OK),
+    "preparer approver restricted_viewer": (DENIED, DENIED, DENIED, DENIED, OK),
+}
+POST_CASES = [
+    (PREPARER, "in_review"),
+    (PREPARER, "approved"),
+    (OTHER, "in_review"),
+    (OTHER, "awaiting_approval"),
+    (OTHER, "approved"),
+]
+
+
+def answers(
+    base_url: str, token: str, tool: str, cases: list[tuple[uuid.UUID, str]]
+) -> tuple[str, ...]:
+    def answer(case_id: uuid.UUID) -> str:
+        try:
+            return str(call(base_url, token, tool, case_id=str(case_id)))
+        except ToolError as refused:
+            return str(refused)
+
+    return tuple(answer(CASES[key]) for key in cases)
+
+
+@pytest.mark.parametrize("roles", READS)
+def test_the_tool_matrix(
+    roles: str,
+    server: FastMCP,
+    base_url: str,
+    token_for: Token,
+    add_tool: AddTool,
+    switch: Callable[[bool | None], None],
+) -> None:
+    def run(case_id: str) -> str:
+        return OK
+
+    add_tool(server, run, "account_activity")
+    add_tool(server, run, "post_action")
+    token = token_for(PREPARER, *roles.split())
+
+    switch(True)
+    assert answers(base_url, token, "account_activity", READ_CASES) == READS[roles]
+    assert answers(base_url, token, "post_action", POST_CASES) == POSTS[roles]
+    for value in (False, None):
+        switch(value)
+        assert answers(base_url, token, "account_activity", READ_CASES) == READS[roles]
+        assert answers(base_url, token, "post_action", POST_CASES) == tuple(
+            DENIED if answer == OK else answer for answer in POSTS[roles]
+        )
+
+
+def test_a_denied_call_runs_no_body(
+    base_url: str, token_for: Token, bodies_run: list[str]
+) -> None:
+    viewer = token_for(PREPARER, "restricted_viewer")
+    assert refusal(base_url, viewer, TOOL, case_id=CASE) == "not allowed"
+    assert bodies_run == []
+
+
+def test_a_silent_pdp_refuses_the_call_and_holds_no_connection(
+    listener: socket.socket,
+    base_url: str,
+    token: str,
+    add_tool: AddTool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pools = {}
+
+    def recording(settings: DatabaseSettings, role: str, size: int) -> Any:
+        pools[role] = role_pool(settings, role, size)
+        return pools[role]
+
+    ran = []
+
+    def probe(case_id: str) -> None:
+        ran.append(case_id)
+
+    monkeypatch.setattr(mcp_server, "role_pool", recording)
+    with socket.create_server(("127.0.0.1", 0)) as pdp:
+        pdp.settimeout(5)
+        address = f"127.0.0.1:{pdp.getsockname()[1]}"
+        monkeypatch.setattr(mcp_server, "PDP_ADDRESS", address)
+        with serving(listener) as server, ThreadPoolExecutor() as executor:
+            add_tool(server, probe)
+            answer = executor.submit(refusal, base_url, token, TOOL, case_id=CASE)
+            # The question has been sent once its connection is accepted.
+            with pdp.accept()[0]:
+                idle = False
+                deadline = time.monotonic() + 2
+                while not idle and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                    stats = pools["app_rw"].get_stats()
+                    idle = stats["pool_available"] == stats["pool_size"]
+                assert not answer.done()
+                assert idle
+                assert answer.result() == "authorization is unavailable"
+    assert ran == []
+    assert logged(caplog) == [(PREPARER, OPERATION, CASE, "unanswered")]
+
+
+def test_an_absent_pdp_refuses_the_call(
+    listener: socket.socket,
+    base_url: str,
+    token: str,
+    add_tool: AddTool,
+    closed_port: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran = []
+
+    def probe(case_id: str) -> None:
+        ran.append(case_id)
+
+    monkeypatch.setattr(mcp_server, "PDP_ADDRESS", closed_port)
+    with serving(listener) as server:
+        add_tool(server, probe)
+        answer = refusal(base_url, token, TOOL, case_id=CASE)
+    assert answer == "authorization is unavailable"
+    assert ran == []
+
+
+def test_a_database_that_cannot_answer_refuses_the_call(
+    base_url: str, token: str, bodies_run: list[str], superuser: DatabaseSettings
+) -> None:
+    with connect(superuser) as connection:
+        connection.execute("REVOKE SELECT ON app.system_flags FROM app_rw")
+    try:
+        answer = refusal(base_url, token, TOOL, case_id=CASE)
+    finally:
+        with connect(superuser) as connection:
+            connection.execute("GRANT SELECT ON app.system_flags TO app_rw")
+    assert answer == "authorization is unavailable"
+    assert bodies_run == []
+
+
+@pytest.mark.parametrize(
+    ("oid", "roles", "case_id"),
+    [
+        (PREPARER, ["preparer"], str(uuid.UUID(int=9))),
+        (PREPARER, ["preparer"], "no-uuid"),
+        (PREPARER, ["preparer"], OTHERS_CASE),
+        (STRANGER, ["preparer", "restricted_viewer"], STRANGERS_CASE),
+        (PREPARER, [], CASE),
+    ],
+    ids=["missing", "no-uuid", "unseen", "off-the-allow-list", "no-role"],
+)
+def test_unseen_and_missing_cases_answer_alike(
+    oid: uuid.UUID,
+    roles: list[str],
+    case_id: str,
+    base_url: str,
+    token_for: Token,
+    bodies_run: list[str],
+    asked: list[str],
+) -> None:
+    answer = refusal(base_url, token_for(oid, *roles), TOOL, case_id=case_id)
+    assert answer == "no such case"
+    assert asked == bodies_run == []
+
+
+def test_an_unseen_case_is_logged(
+    base_url: str,
+    token: str,
+    bodies_run: list[str],
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    refusal(base_url, token, TOOL, case_id=OTHERS_CASE)
+    assert logged(caplog) == [(PREPARER, OPERATION, OTHERS_CASE, "no such case")]
+    assert events(superuser) == []
+
+
+def test_the_case_is_read_as_the_caller(
+    base_url: str, token_for: Token, bodies_run: list[str]
+) -> None:
+    assert call(base_url, token_for(PREPARER, "preparer"), TOOL, case_id=CASE)
+    other = token_for(OTHER, "preparer")
+    assert refusal(base_url, other, TOOL, case_id=CASE) == "no such case"
+    approver = token_for(PREPARER, "approver")
+    assert refusal(base_url, approver, TOOL, case_id=CASE) == "no such case"
+    assert bodies_run == [CASE]
+
+
+def test_the_principals_settings_and_the_reads_share_one_transaction(
+    database: DatabaseSettings,
+) -> None:
+    principal = Principal(oid=PREPARER, roles=frozenset({"preparer"}))
+
+    async def read() -> Any:
+        async with (
+            role_pool(database, "app_rw", 1) as pool,
+            principal_transaction(pool, principal) as connection,
+        ):
+            return await (await connection.execute(CASE_BY_ID, [CASE])).fetchone()
+
+    row = asyncio.run(read())
+    assert row is not None
+    assert row["preparer_oid"] == PREPARER
+
+
+def test_no_principal_setting_outlives_its_transaction(
+    database: DatabaseSettings,
+) -> None:
+    principal = Principal(oid=PREPARER, roles=frozenset({"preparer"}))
+
+    async def settings_left() -> Any:
+        # One connection, so the second checkout gets the one the first returned.
+        async with role_pool(database, "app_rw", 1) as pool:
+            async with principal_transaction(pool, principal):
+                pass
+            async with pool.connection() as connection:
+                cursor = await connection.execute(
+                    "SELECT current_setting('app.oid', true) AS oid,"
+                    " current_setting('app.roles', true) AS roles"
+                )
+                return await cursor.fetchone()
+
+    assert asyncio.run(settings_left()) == {"oid": "", "roles": ""}
+
+
+def test_a_call_that_cannot_be_recorded_does_not_run(
+    base_url: str,
+    token: str,
+    bodies_run: list[str],
+    without_audit_insert: Callable[[], None],
+) -> None:
+    without_audit_insert()
+    answer = refusal(base_url, token, TOOL, case_id=CASE)
+    assert answer == "authorization is unavailable"
+    assert bodies_run == []
+
+
+@pytest.mark.parametrize("outcome", ["succeeded", "failed"])
+def test_each_call_leaves_its_events(
+    outcome: str,
+    server: FastMCP,
+    base_url: str,
+    token: str,
+    add_tool: AddTool,
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def probe(case_id: str) -> None:
+        if outcome == "failed":
+            raise ToolError("refused by the tool")
+
+    add_tool(server, probe)
+    if outcome == "failed":
+        answer = refusal(base_url, token, TOOL, case_id=CASE)
+        assert answer == "refused by the tool"
+    else:
+        call(base_url, token, TOOL, case_id=CASE)
+    assert events(superuser) == [
+        (CASE, PREPARER, OPERATION, "allowed"),
+        (CASE, PREPARER, OPERATION, outcome),
+    ]
+    assert len(call_ids(superuser)) == 1
+    assert logged(caplog) == []
+
+
+@pytest.mark.parametrize("outcome", ["succeeded", "failed"])
+def test_a_lost_event_keeps_the_result(
+    outcome: str,
+    server: FastMCP,
+    base_url: str,
+    token: str,
+    add_tool: AddTool,
+    without_audit_insert: Callable[[], None],
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The body takes the grant away: the first event is committed, the second fails."""
+
+    def probe(case_id: str) -> str:
+        without_audit_insert()
+        if outcome == "failed":
+            raise ToolError("refused by the tool")
+        return "result"
+
+    add_tool(server, probe)
+    if outcome == "failed":
+        answer = refusal(base_url, token, TOOL, case_id=CASE)
+        assert answer == "refused by the tool"
+    else:
+        assert call(base_url, token, TOOL, case_id=CASE) == "result"
+    assert events(superuser) == [(CASE, PREPARER, OPERATION, "allowed")]
+    assert logged(caplog) == [(PREPARER, OPERATION, CASE, outcome)]
+
+
+def test_a_cancelled_call_is_logged(
+    server: FastMCP,
+    base_url: str,
+    token: str,
+    add_tool: AddTool,
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def probe(case_id: str) -> None:
+        await asyncio.sleep(30)
+
+    add_tool(server, probe)
+    with pytest.raises(McpError):
+        call(base_url, token, TOOL, timeout=1, case_id=CASE)
+    deadline = time.monotonic() + 5
+    while not logged(caplog) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert logged(caplog) == [(PREPARER, OPERATION, CASE, "unknown")]
+    assert events(superuser) == [(CASE, PREPARER, OPERATION, "allowed")]
+
+
+def test_a_denial_is_recorded(
+    base_url: str,
+    token_for: Token,
+    bodies_run: list[str],
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    approver = token_for(PREPARER, "approver")
+    answer = refusal(base_url, approver, TOOL, case_id=OTHERS_APPROVED_CASE)
+    assert answer == "not allowed"
+    assert events(superuser) == [(OTHERS_APPROVED_CASE, PREPARER, OPERATION, "denied")]
+    assert logged(caplog) == []
+
+
+def test_a_viewers_denial_is_logged(
+    base_url: str,
+    token_for: Token,
+    bodies_run: list[str],
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    viewer = token_for(PREPARER, "restricted_viewer")
+    assert refusal(base_url, viewer, TOOL, case_id=CASE) == "not allowed"
+    assert logged(caplog) == [(PREPARER, OPERATION, CASE, "denied")]
+    assert events(superuser) == []
+
+
+@pytest.mark.usefixtures("server")
+def test_the_tool_schemas(base_url: str, token: str) -> None:
+    async def tools() -> Any:
+        async with Client(f"{base_url}/mcp", auth=token, mode="2026-07-28") as client:
+            return await client.list_tools()
+
+    (lookup,) = asyncio.run(tools())
+    assert lookup.name == "citation_lookup"
+    assert lookup.input_schema["additionalProperties"] is False
+    assert lookup.input_schema["required"] == ["case_id", "paragraph_id"]
+    assert lookup.input_schema["properties"] == {
+        "case_id": {"type": "string", "format": "uuid"},
+        "paragraph_id": {"type": "string"},
+    }
+    assert set(lookup.output_schema["properties"]) == {
+        "paragraph_id",
+        "text",
+        "section",
+        "source",
+        "legal_status",
+        "snapshot",
+        "corpus_snapshot",
+        "procedure_id",
+        "procedure_version",
+    }
+
+
+@pytest.mark.usefixtures("server")
+def test_a_citation_is_the_paragraphs_own_text(
+    base_url: str, token: str, store: PGVectorStore
+) -> None:
+    citation = call(
+        base_url, token, "citation_lookup", case_id=CASE, paragraph_id=CREDIT_PARAGRAPH
+    )
+    assert citation.text == CREDIT_TEXT
+
+
+@pytest.fixture(scope="module")
+def default_loaded(
+    store: PGVectorStore,
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+    settings: FoundrySettings,
+) -> Iterator[None]:
+    """The default snapshot, which holds both labels; then the step-2 one again."""
+    with loader_grant():
+        load(database, DEFAULT_SNAPSHOT_DIR, settings)
+    yield
+    with loader_grant():
+        load(database, SNAPSHOT_DIR, settings)
+
+
+@pytest.fixture
+def restricted_paragraph(default_loaded: None) -> str:
+    _, chunks, _ = read_corpus(DEFAULT_SNAPSHOT_DIR)
+    return next(
+        chunk["paragraph_id"]
+        for chunk in chunks
+        if chunk.get("access_label") == "restricted"
+    )
+
+
+async def public_only(cerbos: Any, principal: Principal) -> frozenset[str]:
+    return frozenset({"public"})
+
+
+@pytest.mark.usefixtures("server", "default_loaded")
+def test_a_citation_on_the_default_snapshot_is_the_paragraphs_own_text(
+    base_url: str, token: str
+) -> None:
+    citation = call(
+        base_url, token, "citation_lookup", case_id=CASE, paragraph_id=CREDIT_PARAGRAPH
+    )
+    assert citation.text == CREDIT_TEXT
+
+
+@pytest.mark.usefixtures("server")
+def test_a_citation_is_read_on_the_tier_of_the_labels(
+    base_url: str,
+    token: str,
+    restricted_paragraph: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def cite(paragraph_id: str) -> Any:
+        return call(
+            base_url, token, "citation_lookup", case_id=CASE, paragraph_id=paragraph_id
+        )
+
+    assert cite(restricted_paragraph).paragraph_id == restricted_paragraph
+    monkeypatch.setattr(mcp_server, "allowed_labels", public_only)
+    assert cite(CREDIT_PARAGRAPH).paragraph_id == CREDIT_PARAGRAPH
+    with pytest.raises(ToolError, match="no such paragraph"):
+        cite(restricted_paragraph)
+
+
+@pytest.fixture
+def inactive_paragraph(
+    default_loaded: None, superuser: DatabaseSettings
+) -> Iterator[str]:
+    """A public paragraph that only a snapshot that is not active holds."""
+    with connect(superuser) as connection:
+        connection.execute(
+            "INSERT INTO corpus.corpus_snapshots (snapshot_id, ecfr_date)"
+            " VALUES ('inactive', '2026-01-01')"
+        )
+        connection.execute(
+            "INSERT INTO corpus.chunks (chunk_id, content, embedding, paragraph_id,"
+            " part, section, source, legal_status, snapshot, access_label,"
+            " corpus_snapshot, own_text, content_tsv)"
+            " SELECT gen_random_uuid(), content, embedding, 'inactive-1', part,"
+            " section, source, legal_status, snapshot, access_label, 'inactive',"
+            " own_text, content_tsv FROM corpus.chunks WHERE paragraph_id = %s",
+            [CREDIT_PARAGRAPH],
+        )
+    yield "inactive-1"
+    with connect(superuser) as connection:
+        connection.execute(
+            "DELETE FROM corpus.chunks WHERE corpus_snapshot = 'inactive'"
+        )
+        connection.execute(
+            "DELETE FROM corpus.corpus_snapshots WHERE snapshot_id = 'inactive'"
+        )
+
+
+@pytest.mark.usefixtures("server")
+def test_a_hidden_paragraph_answers_as_an_absent_one(
+    base_url: str,
+    token: str,
+    restricted_paragraph: str,
+    inactive_paragraph: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mcp_server, "allowed_labels", public_only)
+    for paragraph_id in (restricted_paragraph, inactive_paragraph, "absent"):
+        answer = refusal(
+            base_url, token, "citation_lookup", case_id=CASE, paragraph_id=paragraph_id
+        )
+        assert answer == "no such paragraph"

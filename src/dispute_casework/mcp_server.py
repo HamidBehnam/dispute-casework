@@ -1,18 +1,81 @@
 """The MCP server: every MCP request needs a token Entra issued for this server; its
-protected-resource metadata, which names that tenant and scope, is open."""
+protected-resource metadata, which names that tenant and scope, is open. Every tool
+call is decided on its case before the tool runs, and recorded."""
 
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import date
+from functools import partial
+from typing import Any
+from uuid import UUID, uuid4
+
+import psycopg
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import RemoteAuthProvider
+from fastmcp.server.dependencies import get_access_token, get_context
 from fastmcp.server.http import StarletteWithLifespan
-from pydantic import AnyHttpUrl
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+from fastmcp.tools import ToolResult
+from grpc.aio import AioRpcError
+from psycopg import AsyncConnection
+from psycopg.errors import InsufficientPrivilege
+from psycopg.rows import DictRow
+from psycopg_pool import AsyncConnectionPool
+from pydantic import AnyHttpUrl, BaseModel, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dispute_casework.authz import (
+    PDP_ADDRESS,
+    Case,
+    allowed_labels,
+    authorize,
+    pdp_client,
+    tier_for,
+)
+from dispute_casework.database import (
+    MCP_APP_POOL_SIZE,
+    MCP_TIER_POOL_SIZE,
+    TIERS,
+    DatabaseSettings,
+    role_pool,
+)
 from dispute_casework.identity import (
     REQUIRED_SCOPE,
     IdentitySettings,
+    Principal,
     issuer,
     mcp_token_verifier,
+    principal_from,
 )
+
+Pool = AsyncConnectionPool[AsyncConnection[DictRow]]
+
+CASE_BY_ID = """
+    SELECT case_id, preparer_oid, status,
+        COALESCE((SELECT writes_enabled FROM app.system_flags), false) AS writes_enabled
+    FROM app.cases
+    WHERE case_id = %s
+"""
+# The query that finds each tool's case; a tool without one is refused.
+CASE_QUERIES = {"citation_lookup": CASE_BY_ID}
+
+RECORD_EVENT = """
+    INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation, outcome)
+    VALUES (%s, %s, %s, %s, %s)
+"""
+
+# Row security shows a tier only its labels and the active snapshot.
+PARAGRAPH_BY_ID = """
+    SELECT paragraph_id, own_text AS text, section, source, legal_status, snapshot,
+        corpus_snapshot, procedure_id, procedure_version
+    FROM corpus.chunks
+    WHERE paragraph_id = %s
+"""
+
+logger = logging.getLogger(__name__)
 
 
 class McpSettings(BaseSettings):
@@ -21,6 +84,183 @@ class McpSettings(BaseSettings):
     model_config = SettingsConfigDict(frozen=True)
 
     mcp_url: AnyHttpUrl
+
+
+class Citation(BaseModel):
+    """One paragraph; its ID and corpus_snapshot together identify the text."""
+
+    paragraph_id: str
+    text: str
+    section: str
+    source: str
+    legal_status: str
+    snapshot: date
+    corpus_snapshot: str
+    procedure_id: str | None
+    procedure_version: str | None
+
+
+@asynccontextmanager
+async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
+    settings = DatabaseSettings()
+    tiers = {tier: role_pool(settings, tier, MCP_TIER_POOL_SIZE) for tier in TIERS}
+    async with (
+        pdp_client(PDP_ADDRESS) as cerbos,
+        role_pool(settings, "app_rw", MCP_APP_POOL_SIZE) as app,
+        tiers["tier_public"],
+        tiers["tier_full"],
+    ):
+        yield {"cerbos": cerbos, "app": app, "tiers": tiers}
+
+
+def caller() -> Principal:
+    token = get_access_token()
+    return principal_from(token.claims if token else {})
+
+
+@asynccontextmanager
+async def principal_transaction(
+    pool: Pool, principal: Principal
+) -> AsyncIterator[AsyncConnection[DictRow]]:
+    """One transaction in which row security reads this principal.
+
+    The settings end with the transaction, so none stays on the pooled connection.
+    """
+    async with pool.connection() as connection, connection.transaction():
+        await connection.execute(
+            "SELECT set_config('app.oid', %s, true), set_config('app.roles', %s, true)",
+            [str(principal.oid), " ".join(sorted(principal.roles))],
+        )
+        yield connection
+
+
+async def read_case(
+    pool: Pool, principal: Principal, query: str, case_id: object
+) -> Case | None:
+    """The case as its caller sees it; none for an unseen one or an ID that is no UUID.
+
+    The connection is back in the pool before the policy engine is asked.
+    """
+    try:
+        key = UUID(str(case_id))
+    except ValueError:
+        return None
+    async with principal_transaction(pool, principal) as connection:
+        row = await (await connection.execute(query, [key])).fetchone()
+    if row is None:
+        return None
+    return Case(
+        str(row["case_id"]), row["preparer_oid"], row["status"], row["writes_enabled"]
+    )
+
+
+async def record_event(
+    pool: Pool,
+    principal: Principal,
+    call_id: UUID,
+    operation: str,
+    case_id: str,
+    outcome: str,
+) -> None:
+    async with principal_transaction(pool, principal) as connection:
+        await connection.execute(
+            RECORD_EVENT, [case_id, principal.oid, call_id, operation, outcome]
+        )
+
+
+def log_call(
+    principal: Principal | None, operation: str, case_id: object, outcome: str
+) -> None:
+    """The line for an outcome that no audit event holds."""
+    logger.warning(
+        "tool call without an audit event: principal=%s operation=%r case=%r"
+        " outcome=%r",
+        principal.oid if principal else None,
+        operation,
+        case_id,
+        outcome,
+    )
+
+
+class CaseGate(Middleware):
+    """Decides each tool call on its case, as its caller, and records it.
+
+    Its refusals are ToolErrors, since a client of the older handshake protocol
+    would get any other exception's own text.
+    """
+
+    async def on_call_tool(
+        self, context: MiddlewareContext[Any], call_next: CallNext[Any, ToolResult]
+    ) -> ToolResult:
+        tool = context.message.name
+        operation = f"call:{tool}"
+        case_id = (context.message.arguments or {}).get("case_id")
+        if tool not in CASE_QUERIES:
+            log_call(None, operation, case_id, "no case query")
+            raise ToolError("not allowed")
+        try:
+            principal = caller()
+        except ValidationError:
+            log_call(None, operation, case_id, "no valid principal")
+            raise ToolError("the token names no valid principal") from None
+
+        resources = get_context().lifespan_context
+        pool: Pool = resources["app"]
+        log = partial(log_call, principal, operation, case_id)
+
+        try:
+            case = await read_case(pool, principal, CASE_QUERIES[tool], case_id)
+            if case is None:
+                log("no such case")
+                raise ToolError("no such case")
+            record = partial(
+                record_event, pool, principal, uuid4(), operation, case.case_id
+            )
+            if not await authorize(resources["cerbos"], principal, operation, case):
+                try:
+                    await record("denied")
+                except InsufficientPrivilege:
+                    # A case seen only as a restricted viewer admits no event.
+                    log("denied")
+                raise ToolError("not allowed")
+            await record("allowed")
+        except AioRpcError, psycopg.Error:
+            log("unanswered")
+            raise ToolError("authorization is unavailable") from None
+
+        async def record_or_log(outcome: str) -> None:
+            try:
+                await record(outcome)
+            except psycopg.Error:
+                log(outcome)
+
+        try:
+            result = await call_next(context)
+        except asyncio.CancelledError:
+            log("unknown")
+            raise
+        except Exception:
+            await record_or_log("failed")
+            raise
+        await record_or_log("succeeded")
+        return result
+
+
+async def citation_lookup(case_id: UUID, paragraph_id: str) -> Citation:
+    """One paragraph of the regulation, its commentary or a bank procedure, by its ID.
+
+    case_id is the case the paragraph is cited for.
+    """
+    resources = get_context().lifespan_context
+    labels = await allowed_labels(resources["cerbos"], caller())
+    pool: Pool = resources["tiers"][tier_for(labels)]
+    async with pool.connection() as connection:
+        row = await (
+            await connection.execute(PARAGRAPH_BY_ID, [paragraph_id])
+        ).fetchone()
+    if row is None:
+        raise ToolError("no such paragraph")
+    return Citation(**row)
 
 
 def create_app() -> StarletteWithLifespan:
@@ -36,6 +276,9 @@ def create_app() -> StarletteWithLifespan:
             scopes_supported=[scope_uri],
             challenge_scopes=[scope_uri],
         ),
+        lifespan=lifespan,
+        middleware=[CaseGate()],
+        tools=[citation_lookup],
         strict_input_validation=True,
         mask_error_details=True,
     )

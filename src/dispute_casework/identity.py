@@ -1,6 +1,7 @@
 """Entra access tokens: verification and the principal they carry."""
 
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal
 from uuid import UUID
 
 import jwt
@@ -42,6 +43,13 @@ def jwks_uri(tenant_id: str) -> str:
     return f"https://login.microsoftonline.com/{tenant_id}/discovery/v2.0/keys"
 
 
+def principal_from(claims: Mapping[str, Any]) -> Principal:
+    """Raises ValidationError, which quotes none of the token's other claims."""
+    return Principal.model_validate(
+        {"oid": claims.get("oid"), "roles": claims.get("roles", [])}
+    )
+
+
 def parse_token(
     token: str, jwks: jwt.PyJWKClient, *, issuer: str, audience: str
 ) -> Principal:
@@ -58,9 +66,7 @@ def parse_token(
     scopes = claims.get("scp", "")
     if not isinstance(scopes, str) or REQUIRED_SCOPE not in scopes.split():
         raise jwt.InvalidTokenError(f"scp does not grant {REQUIRED_SCOPE}")
-    return Principal.model_validate(
-        {"oid": claims.get("oid"), "roles": claims.get("roles", [])}
-    )
+    return principal_from(claims)
 
 
 def mcp_token_verifier(identity: IdentitySettings) -> JWTVerifier:
