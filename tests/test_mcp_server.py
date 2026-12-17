@@ -12,6 +12,8 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -35,6 +37,7 @@ from dispute_casework.corpus import (
     read_corpus,
 )
 from dispute_casework.database import DatabaseSettings, connect, role_pool
+from dispute_casework.deadlines import Deadlines, compute_deadlines
 from dispute_casework.foundry import FoundrySettings
 from dispute_casework.identity import IdentitySettings, Principal, issuer
 from dispute_casework.mcp_server import (
@@ -88,6 +91,15 @@ DISPUTES = {dispute["scenario"]: dispute for dispute in SEED["disputes"]}
 DISPUTE_CASES = {scenario: str(uuid.uuid4()) for scenario in DISPUTES}
 OTHERS_DISPUTE_CASE = str(uuid.uuid4())
 ATM = DISPUTES["atm"]
+ORACLE = json.loads(
+    (Path(__file__).parent / "deadline_oracle.json").read_text(encoding="utf-8")
+)
+HAND_COUNTED = {case["id"]: case for case in ORACLE["cases"]}
+LATER_DATES = (
+    "provisionally_credited_on",
+    "investigation_completed_on",
+    "error_found_on",
+)
 ATM_PATH = f"/v2/disputes/{ATM['dispute_id']}"
 
 Token = Callable[..., str]
@@ -905,13 +917,33 @@ def test_the_tool_schemas(base_url: str, token: str) -> None:
             return await client.list_tools()
 
     listed = {tool.name: tool for tool in asyncio.run(tools())}
-    assert set(listed) == {"account_activity", "citation_lookup"}
+    assert set(listed) == {"account_activity", "deadlines", "citation_lookup"}
 
     activity = listed["account_activity"]
     assert activity.input_schema["additionalProperties"] is False
     assert activity.input_schema["required"] == ["case_id"]
     assert activity.input_schema["properties"] == {
         "case_id": {"type": "string", "format": "uuid"}
+    }
+
+    limits = listed["deadlines"]
+    later_date = {
+        "anyOf": [{"type": "string", "format": "date"}, {"type": "null"}],
+        "default": None,
+    }
+    assert limits.input_schema["additionalProperties"] is False
+    assert limits.input_schema["required"] == [
+        "case_id",
+        "written_confirmation_required",
+        "existing_customer",
+    ]
+    assert limits.input_schema["properties"] == {
+        "case_id": {"type": "string", "format": "uuid"},
+        "written_confirmation_required": {"type": "boolean"},
+        "existing_customer": {"type": "boolean"},
+        "provisionally_credited_on": later_date,
+        "investigation_completed_on": later_date,
+        "error_found_on": later_date,
     }
 
     lookup = listed["citation_lookup"]
@@ -1224,3 +1256,255 @@ def test_the_bank_key_is_not_printed(monkeypatch: pytest.MonkeyPatch) -> None:
         create_app()
     assert "bank_api_key" in str(refused.value)
     assert short not in str(refused.value)
+
+
+@pytest.fixture
+def computed_from(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The arguments of each call of compute_deadlines, which still runs."""
+    calls: list[dict[str, Any]] = []
+
+    def recording(**arguments: Any) -> Deadlines:
+        calls.append(arguments)
+        return compute_deadlines(**arguments)
+
+    monkeypatch.setattr(mcp_server, "compute_deadlines", recording)
+    return calls
+
+
+def limits(base_url: str, token: str, scenario: str, **arguments: Any) -> Any:
+    flags = {"written_confirmation_required": False, "existing_customer": False}
+    case_id = DISPUTE_CASES[scenario]
+    return structured(
+        base_url, token, "deadlines", **({"case_id": case_id} | flags | arguments)
+    )
+
+
+def limits_refusal(base_url: str, token: str, scenario: str, **arguments: Any) -> str:
+    with pytest.raises(ToolError) as refused:
+        limits(base_url, token, scenario, **arguments)
+    return str(refused.value)
+
+
+def activity_with(*added: dict[str, Any], **changes: Any) -> JSONResponse:
+    """The activity of ATM's account, its disputed transaction changed."""
+    listed = [
+        entry(transaction | changes)
+        if transaction["transaction_id"] == ATM["transaction_id"]
+        else entry(transaction)
+        for transaction in SEED["transactions"]
+        if transaction["account_id"] == ATM["account_id"]
+    ]
+    return JSONResponse({"data": [*listed, *added]})
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("scenario", "case_id"),
+    [
+        ("pos_debit", "seed-pos-debit"),
+        ("atm", "seed-atm"),
+        ("foreign_initiated", "seed-foreign-initiated"),
+        ("puerto_rico", "seed-puerto-rico"),
+        ("new_account", "seed-new-account"),
+        ("notice_on_day_60", "seed-notice-day-60"),
+        ("notice_on_day_61", "seed-notice-day-61"),
+    ],
+)
+def test_the_seeded_scenarios_map_to_their_deadlines(
+    scenario: str,
+    case_id: str,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    computed_from: list[dict[str, Any]],
+) -> None:
+    result = limits(base_url, token, scenario)
+
+    facts = {name: None for name in LATER_DATES} | HAND_COUNTED[case_id]["arguments"]
+    (arguments,) = computed_from
+    assert {
+        name: value.isoformat() if isinstance(value, date) else value
+        for name, value in arguments.items()
+    } == facts
+
+    expected = HAND_COUNTED[case_id]["expected"]
+    assert result["notice_timely"] is expected["notice_timely"]
+    assert {
+        row["duty"]: [row["due_on"], row["paragraph_id"]] for row in result["deadlines"]
+    } == expected["deadlines"]
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("country", "in_state"),
+    [
+        *((code, True) for code in ("USA", "PRI", "GUM", "VIR", "ASM", "MNP", "UMI")),
+        ("CAN", False),
+    ],
+)
+def test_the_territories_count_as_states(
+    country: str,
+    in_state: bool,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    computed_from: list[dict[str, Any]],
+) -> None:
+    bank.answers["/v1/account_activity"] = activity_with(merchant_country=country)
+    limits(base_url, token, "atm")
+    assert computed_from[0]["initiated_in_state"] is in_state
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("posted_on", "sent_on"),
+    [
+        ("2026-05-01", date(2026, 6, 1)),
+        ("2026-05-31", date(2026, 6, 1)),
+        ("2025-12-31", None),
+    ],
+    ids=["first-day", "last-day", "in-no-period"],
+)
+def test_the_statement_is_the_one_whose_period_holds_the_transaction(
+    posted_on: str,
+    sent_on: date | None,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    computed_from: list[dict[str, Any]],
+) -> None:
+    bank.answers["/v1/account_activity"] = activity_with(posted_on=posted_on)
+    limits(base_url, token, "atm")
+    assert computed_from[0]["statement_sent_on"] == sent_on
+
+
+@pytest.mark.usefixtures("server")
+def test_the_first_deposit_is_the_earliest(
+    base_url: str, token: str, bank: Bank, computed_from: list[dict[str, Any]]
+) -> None:
+    later_deposit = {
+        "token": str(uuid.uuid4()),
+        "date": "2026-05-04",
+        "amount": 100,
+        "descriptor": "DEPOSIT",
+        "channel": "deposit",
+        "merchant_country": None,
+    }
+    bank.answers["/v1/account_activity"] = activity_with(later_deposit)
+    limits(base_url, token, "atm")
+    assert computed_from[0]["first_deposit_on"] == date(2026, 1, 5)
+
+
+@pytest.mark.usefixtures("server")
+def test_an_existing_customer_has_no_new_account_periods(
+    base_url: str, token: str, bank: Bank
+) -> None:
+    result = limits(base_url, token, "new_account", existing_customer=True)
+    paragraphs = {row["duty"]: row["paragraph_id"] for row in result["deadlines"]}
+    assert paragraphs == {
+        "notice_of_error": "1005.11(b)(1)(i)",
+        "determine_error": "1005.11(c)(1)",
+        "provisional_credit": "1005.11(c)(2)(i)",
+        "complete_investigation": "1005.11(c)(2)",
+    }
+
+
+@pytest.mark.usefixtures("server")
+def test_a_credit_card_account_is_refused(
+    base_url: str, token: str, bank: Bank
+) -> None:
+    answer = limits_refusal(base_url, token, "billing_error")
+    assert answer == "Regulation E does not cover a credit card account"
+
+
+@pytest.mark.usefixtures("server")
+def test_a_transaction_without_a_country_is_refused(
+    base_url: str, token: str, bank: Bank
+) -> None:
+    bank.answers["/v1/account_activity"] = activity_with(merchant_country=None)
+    answer = limits_refusal(base_url, token, "atm")
+    assert answer == "the bank holds no country for this transaction"
+
+
+@pytest.mark.usefixtures("server")
+def test_a_plain_date_reaches_the_deadline_rule(
+    base_url: str, token: str, bank: Bank, computed_from: list[dict[str, Any]]
+) -> None:
+    given = dict(
+        zip(LATER_DATES, ("2026-05-26", "2026-05-27", "2026-05-28"), strict=True)
+    )
+    limits(base_url, token, "atm", written_confirmation_required=True, **given)
+    (arguments,) = computed_from
+    assert arguments["written_confirmation_required"] is True
+    for name, text in given.items():
+        assert type(arguments[name]) is date
+        assert arguments[name].isoformat() == text
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        # A Unix time of 2026-05-27, which a strict date takes by itself.
+        *((name, "1779840000") for name in LATER_DATES),
+        ("error_found_on", 1779840000),
+        ("error_found_on", "20260527"),
+        ("error_found_on", "2026-W22-3"),
+        ("error_found_on", "٢٠٢٦-05-27"),
+        ("error_found_on", "2026-05-27T00:00:00"),
+        ("error_found_on", "2026-02-30"),
+        ("written_confirmation_required", "true"),
+        ("written_confirmation_required", 1),
+        ("existing_customer", "true"),
+        ("existing_customer", 1),
+        ("account_id", ATM["account_id"]),
+    ],
+)
+def test_deadline_arguments_are_strict(
+    name: str,
+    value: Any,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    computed_from: list[dict[str, Any]],
+) -> None:
+    answer = limits_refusal(base_url, token, "atm", **{name: value})
+    assert "1 validation error" in answer
+    assert name in answer
+    assert bank.requests == computed_from == []
+
+
+@pytest.mark.usefixtures("server")
+def test_a_refusal_of_the_deadline_rule_is_passed_on(
+    base_url: str, token: str, bank: Bank
+) -> None:
+    answer = limits_refusal(base_url, token, "atm", error_found_on="2026-05-19")
+    assert answer == "2026-05-19 is before the notice of error, received 2026-05-20"
+
+
+@pytest.mark.usefixtures("server")
+def test_rows_name_their_path(base_url: str, token: str, bank: Bank) -> None:
+    result = limits(
+        base_url,
+        token,
+        "atm",
+        written_confirmation_required=True,
+        provisionally_credited_on="2026-06-04",
+        investigation_completed_on="2026-06-10",
+        error_found_on="2026-06-10",
+    )
+    assert {row["duty"]: row["applies"] for row in result["deadlines"]} == {
+        "notice_of_error": "always",
+        "written_confirmation": "always",
+        "determine_error": "to_finish_in_time",
+        "provisional_credit": "if_more_time_is_taken",
+        "complete_investigation": "if_more_time_is_taken",
+        "inform_of_provisional_credit": "if_more_time_is_taken",
+        "report_results": "always",
+        "correct_error": "always",
+    }
+    assert {
+        row["duty"]: row["not_required_if"]
+        for row in result["deadlines"]
+        if row["not_required_if"]
+    } == {"provisional_credit": ["1005.11(c)(2)(i)(A)", "1005.11(c)(2)(i)(B)"]}

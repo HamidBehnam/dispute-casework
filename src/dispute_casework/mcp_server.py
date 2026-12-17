@@ -6,9 +6,10 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass
 from datetime import date
 from functools import partial
-from typing import Any
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import httpx
@@ -25,7 +26,14 @@ from psycopg import AsyncConnection
 from psycopg.errors import InsufficientPrivilege
 from psycopg.rows import DictRow
 from psycopg_pool import AsyncConnectionPool
-from pydantic import AnyHttpUrl, BaseModel, ValidationError
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    TypeAdapter,
+    ValidationError,
+)
 
 from dispute_casework.authz import (
     PDP_ADDRESS,
@@ -42,6 +50,7 @@ from dispute_casework.database import (
     DatabaseSettings,
     role_pool,
 )
+from dispute_casework.deadlines import Deadline, compute_deadlines
 from dispute_casework.identity import (
     REQUIRED_SCOPE,
     IdentitySettings,
@@ -56,6 +65,7 @@ from dispute_casework.mockbank import (
     ActivityList,
     BankSettings,
     Dispute,
+    StatementList,
 )
 
 Pool = AsyncConnectionPool[AsyncConnection[DictRow]]
@@ -67,7 +77,11 @@ CASE_BY_ID = """
     WHERE case_id = %s
 """
 # The query that finds each tool's case; a tool without one is refused.
-CASE_QUERIES = {"account_activity": CASE_BY_ID, "citation_lookup": CASE_BY_ID}
+CASE_QUERIES = {
+    "account_activity": CASE_BY_ID,
+    "deadlines": CASE_BY_ID,
+    "citation_lookup": CASE_BY_ID,
+}
 
 RECORD_EVENT = """
     INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation, outcome)
@@ -88,6 +102,32 @@ PARAGRAPH_BY_ID = """
 
 BANK_TIMEOUT_SECONDS = 10
 BANK_UNAVAILABLE = "the bank is unavailable"
+
+# 1005.2(l) counts the territories and possessions of the United States as states.
+IN_STATE_COUNTRIES = {"USA", "PRI", "GUM", "VIR", "ASM", "MNP", "UMI"}
+
+# A strict date alone also takes a Unix time, and fromisoformat alone a week date, so
+# the form is checked first. Of two BeforeValidators the last one listed runs first.
+ISO_DATE = TypeAdapter(Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")])
+PlainDate = Annotated[
+    date, BeforeValidator(date.fromisoformat), BeforeValidator(ISO_DATE.validate_python)
+]
+
+# The bank either determines the error within the first period, or credits the account
+# and takes the longer one; the result is reported and an error corrected on both paths.
+Applies = Literal["always", "to_finish_in_time", "if_more_time_is_taken"]
+APPLIES: dict[str, Applies] = {
+    "notice_of_error": "always",
+    "written_confirmation": "always",
+    "determine_error": "to_finish_in_time",
+    "provisional_credit": "if_more_time_is_taken",
+    "complete_investigation": "if_more_time_is_taken",
+    "inform_of_provisional_credit": "if_more_time_is_taken",
+    "report_results": "always",
+    "correct_error": "always",
+}
+# The paragraphs under which the bank may take the longer period without a credit.
+CREDIT_EXCEPTIONS = ("1005.11(c)(2)(i)(A)", "1005.11(c)(2)(i)(B)")
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +151,19 @@ class OpenedAccount(BaseModel):
 class AccountActivity(BaseModel):
     account: OpenedAccount
     entries: list[Activity]
+
+
+@dataclass(frozen=True)
+class CaseDeadline(Deadline):
+    """One duty's last day, the path it applies on and the paragraphs that lift it."""
+
+    applies: Applies
+    not_required_if: tuple[str, ...]
+
+
+class CaseDeadlines(BaseModel):
+    notice_timely: bool
+    deadlines: list[CaseDeadline]
 
 
 class Citation(BaseModel):
@@ -312,19 +365,89 @@ async def account_activity(case_id: UUID) -> AccountActivity:
     Amounts are US dollar cents; an amount below zero left the account.
     """
     dispute = await read_dispute(case_id)
-    account = await read_bank(
-        Account, f"/v1/financial_accounts/{dispute.account_token}"
-    )
+    account_token = str(dispute.account_token)
+    account = await read_bank(Account, f"/v1/financial_accounts/{account_token}")
     activity = await read_bank(
-        ActivityList,
-        "/v1/account_activity",
-        financial_account_token=str(dispute.account_token),
+        ActivityList, "/v1/account_activity", financial_account_token=account_token
     )
     return AccountActivity(
         account=OpenedAccount(
             token=account.token, kind=account.kind, opened_on=account.opened_on
         ),
         entries=activity.data,
+    )
+
+
+async def deadlines(
+    case_id: UUID,
+    written_confirmation_required: bool,
+    existing_customer: bool,
+    provisionally_credited_on: PlainDate | None = None,
+    investigation_completed_on: PlainDate | None = None,
+    error_found_on: PlainDate | None = None,
+) -> CaseDeadlines:
+    """The Regulation E time limits for the case's dispute, each with its paragraph.
+
+    written_confirmation_required: the bank asked for written confirmation of an oral
+    notice. existing_customer: the customer held another account at the bank for 30
+    days, so the new-account periods do not apply. The three dates are given once
+    they are known.
+    """
+    dispute = await read_dispute(case_id)
+    account_token = str(dispute.account_token)
+    account = await read_bank(Account, f"/v1/financial_accounts/{account_token}")
+    if account.kind == "credit_card":
+        raise ToolError("Regulation E does not cover a credit card account")
+    activity = await read_bank(
+        ActivityList, "/v1/account_activity", financial_account_token=account_token
+    )
+    statements = await read_bank(
+        StatementList, f"/v1/financial_accounts/{account_token}/statements"
+    )
+
+    disputed = next(
+        entry for entry in activity.data if entry.token == dispute.transaction.token
+    )
+    if disputed.merchant_country is None:
+        raise ToolError("the bank holds no country for this transaction")
+    deposits = [entry.date for entry in activity.data if entry.channel == "deposit"]
+    statement_sent_on = next(
+        (
+            statement.sent_on
+            for statement in statements.data
+            if statement.statement_start_date
+            <= disputed.date
+            <= statement.statement_end_date
+        ),
+        None,
+    )
+    try:
+        computed = compute_deadlines(
+            statement_sent_on=statement_sent_on,
+            notice_received_on=dispute.notice_received_on,
+            transfer_on=disputed.date,
+            first_deposit_on=None if existing_customer else min(deposits, default=None),
+            initiated_in_state=disputed.merchant_country in IN_STATE_COUNTRIES,
+            pos_debit_card=disputed.channel == "card",
+            written_confirmation_required=written_confirmation_required,
+            provisionally_credited_on=provisionally_credited_on,
+            investigation_completed_on=investigation_completed_on,
+            error_found_on=error_found_on,
+        )
+    except ValueError as refused:
+        raise ToolError(str(refused)) from None
+    return CaseDeadlines(
+        notice_timely=computed.notice_timely,
+        deadlines=[
+            CaseDeadline(
+                **asdict(row),
+                applies=APPLIES[row.duty],
+                not_required_if=CREDIT_EXCEPTIONS
+                if row.duty == "provisional_credit"
+                else (),
+            )
+            for row in computed.deadlines
+        ],
     )
 
 
@@ -360,7 +483,7 @@ def create_app() -> StarletteWithLifespan:
         ),
         lifespan=lifespan,
         middleware=[CaseGate()],
-        tools=[account_activity, citation_lookup],
+        tools=[account_activity, deadlines, citation_lookup],
         strict_input_validation=True,
         mask_error_details=True,
     )
