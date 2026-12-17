@@ -11,6 +11,7 @@ from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import psycopg
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -25,7 +26,6 @@ from psycopg.errors import InsufficientPrivilege
 from psycopg.rows import DictRow
 from psycopg_pool import AsyncConnectionPool
 from pydantic import AnyHttpUrl, BaseModel, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dispute_casework.authz import (
     PDP_ADDRESS,
@@ -50,6 +50,13 @@ from dispute_casework.identity import (
     mcp_token_verifier,
     principal_from,
 )
+from dispute_casework.mockbank import (
+    Account,
+    Activity,
+    ActivityList,
+    BankSettings,
+    Dispute,
+)
 
 Pool = AsyncConnectionPool[AsyncConnection[DictRow]]
 
@@ -60,11 +67,15 @@ CASE_BY_ID = """
     WHERE case_id = %s
 """
 # The query that finds each tool's case; a tool without one is refused.
-CASE_QUERIES = {"citation_lookup": CASE_BY_ID}
+CASE_QUERIES = {"account_activity": CASE_BY_ID, "citation_lookup": CASE_BY_ID}
 
 RECORD_EVENT = """
     INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation, outcome)
     VALUES (%s, %s, %s, %s, %s)
+"""
+
+DISPUTE_OF_CASE = """
+    SELECT dispute_id FROM app.cases WHERE case_id = %s AND dispute_id IS NOT NULL
 """
 
 # Row security shows a tier only its labels and the active snapshot.
@@ -75,15 +86,31 @@ PARAGRAPH_BY_ID = """
     WHERE paragraph_id = %s
 """
 
+BANK_TIMEOUT_SECONDS = 10
+BANK_UNAVAILABLE = "the bank is unavailable"
+
 logger = logging.getLogger(__name__)
 
 
-class McpSettings(BaseSettings):
-    """MCP_URL, the base URL clients call the server at, from the environment."""
-
-    model_config = SettingsConfigDict(frozen=True)
+class McpSettings(BankSettings):
+    """MCP_URL, the base URL clients call the server at, and BANK_URL, the bank's,
+    beside the bank's key, from the environment."""
 
     mcp_url: AnyHttpUrl
+    bank_url: AnyHttpUrl
+
+
+class OpenedAccount(BaseModel):
+    """The bank's account without its holder's name."""
+
+    token: UUID
+    kind: str
+    opened_on: date
+
+
+class AccountActivity(BaseModel):
+    account: OpenedAccount
+    entries: list[Activity]
 
 
 class Citation(BaseModel):
@@ -102,15 +129,20 @@ class Citation(BaseModel):
 
 @asynccontextmanager
 async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
-    settings = DatabaseSettings()
+    settings, bank_settings = DatabaseSettings(), McpSettings()
     tiers = {tier: role_pool(settings, tier, MCP_TIER_POOL_SIZE) for tier in TIERS}
     async with (
         pdp_client(PDP_ADDRESS) as cerbos,
         role_pool(settings, "app_rw", MCP_APP_POOL_SIZE) as app,
         tiers["tier_public"],
         tiers["tier_full"],
+        httpx.AsyncClient(
+            base_url=str(bank_settings.bank_url),
+            headers={"Authorization": bank_settings.bank_api_key.get_secret_value()},
+            timeout=BANK_TIMEOUT_SECONDS,
+        ) as bank,
     ):
-        yield {"cerbos": cerbos, "app": app, "tiers": tiers}
+        yield {"cerbos": cerbos, "app": app, "tiers": tiers, "bank": bank}
 
 
 def caller() -> Principal:
@@ -246,6 +278,56 @@ class CaseGate(Middleware):
         return result
 
 
+async def read_bank[Answer: BaseModel](
+    answer: type[Answer], path: str, **parameters: str
+) -> Answer:
+    bank: httpx.AsyncClient = get_context().lifespan_context["bank"]
+    try:
+        response = await bank.get(path, params=parameters)
+        if response.status_code == 200:
+            return answer.model_validate_json(response.content)
+    except httpx.RequestError, ValidationError:
+        raise ToolError(BANK_UNAVAILABLE) from None
+    if response.status_code == 404:
+        raise ToolError("the bank has no such record")
+    if response.status_code in (400, 401):
+        logger.warning("the bank refused a read: status=%s", response.status_code)
+        raise ToolError("the bank refused this server's request")
+    raise ToolError(BANK_UNAVAILABLE)
+
+
+async def read_dispute(case_id: UUID) -> Dispute:
+    """The bank's record of the one dispute the case is about."""
+    pool: Pool = get_context().lifespan_context["app"]
+    async with principal_transaction(pool, caller()) as connection:
+        row = await (await connection.execute(DISPUTE_OF_CASE, [case_id])).fetchone()
+    if row is None:
+        raise ToolError("the case names no dispute")
+    return await read_bank(Dispute, f"/v2/disputes/{row['dispute_id']}")
+
+
+async def account_activity(case_id: UUID) -> AccountActivity:
+    """The account of the case's dispute and every entry on it, newest first.
+
+    Amounts are US dollar cents; an amount below zero left the account.
+    """
+    dispute = await read_dispute(case_id)
+    account = await read_bank(
+        Account, f"/v1/financial_accounts/{dispute.account_token}"
+    )
+    activity = await read_bank(
+        ActivityList,
+        "/v1/account_activity",
+        financial_account_token=str(dispute.account_token),
+    )
+    return AccountActivity(
+        account=OpenedAccount(
+            token=account.token, kind=account.kind, opened_on=account.opened_on
+        ),
+        entries=activity.data,
+    )
+
+
 async def citation_lookup(case_id: UUID, paragraph_id: str) -> Citation:
     """One paragraph of the regulation, its commentary or a bank procedure, by its ID.
 
@@ -278,7 +360,7 @@ def create_app() -> StarletteWithLifespan:
         ),
         lifespan=lifespan,
         middleware=[CaseGate()],
-        tools=[citation_lookup],
+        tools=[account_activity, citation_lookup],
         strict_input_validation=True,
         mask_error_details=True,
     )

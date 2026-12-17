@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+import json
+import secrets
 import socket
 import threading
 import time
@@ -9,6 +11,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -17,9 +20,13 @@ import uvicorn
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import McpError, ToolError
 from langchain_postgres import PGVectorStore
+from pydantic import ValidationError
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
+from dispute_casework import bank_seed, mcp_server, mockbank
 from dispute_casework import identity as identity_module
-from dispute_casework import mcp_server
 from dispute_casework.authz import Case, authorize
 from dispute_casework.corpus import (
     DEFAULT_SNAPSHOT_DIR,
@@ -30,7 +37,12 @@ from dispute_casework.corpus import (
 from dispute_casework.database import DatabaseSettings, connect, role_pool
 from dispute_casework.foundry import FoundrySettings
 from dispute_casework.identity import IdentitySettings, Principal, issuer
-from dispute_casework.mcp_server import CASE_BY_ID, create_app, principal_transaction
+from dispute_casework.mcp_server import (
+    CASE_BY_ID,
+    McpSettings,
+    create_app,
+    principal_transaction,
+)
 
 pytestmark = pytest.mark.block_network(allowed_hosts=["127.0.0.1"])
 
@@ -70,6 +82,14 @@ CREDIT_TEXT = (
     " 10 business days of an oral notice of error; or"
 )
 
+BANK_KEY = secrets.token_urlsafe(32)
+SEED: dict[str, Any] = json.loads(bank_seed.SEED_FILE.read_text(encoding="utf-8"))
+DISPUTES = {dispute["scenario"]: dispute for dispute in SEED["disputes"]}
+DISPUTE_CASES = {scenario: str(uuid.uuid4()) for scenario in DISPUTES}
+OTHERS_DISPUTE_CASE = str(uuid.uuid4())
+ATM = DISPUTES["atm"]
+ATM_PATH = f"/v2/disputes/{ATM['dispute_id']}"
+
 Token = Callable[..., str]
 AddTool = Callable[..., None]
 
@@ -107,8 +127,15 @@ def listener() -> Iterator[socket.socket]:
 
 
 @pytest.fixture
+def bank_listener() -> Iterator[socket.socket]:
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        yield listener
+
+
+@pytest.fixture
 def base_url(
     listener: socket.socket,
+    bank_listener: socket.socket,
     monkeypatch: pytest.MonkeyPatch,
     identity: IdentitySettings,
     jwks_url: str,
@@ -119,33 +146,92 @@ def base_url(
     monkeypatch.setenv("API_CLIENT_ID", identity.api_client_id)
     monkeypatch.setenv("MCP_CLIENT_ID", identity.mcp_client_id)
     monkeypatch.setenv("MCP_URL", base_url)
+    bank_url = f"http://127.0.0.1:{bank_listener.getsockname()[1]}"
+    monkeypatch.setenv("BANK_URL", bank_url)
+    monkeypatch.setenv("BANK_API_KEY", BANK_KEY)
     monkeypatch.setenv("DATABASE_URL", database.url.get_secret_value())
     monkeypatch.setattr(identity_module, "jwks_uri", lambda tenant_id: jwks_url)
     return base_url
 
 
 @contextmanager
-def serving(listener: socket.socket) -> Iterator[FastMCP]:
-    app = create_app()
-    running = uvicorn.Server(uvicorn.Config(app, log_config=None))
-    thread = threading.Thread(target=running.run, args=([listener],))
+def running(app: ASGIApp, listener: socket.socket) -> Iterator[None]:
+    server = uvicorn.Server(uvicorn.Config(app, log_config=None))
+    thread = threading.Thread(target=server.run, args=([listener],))
     thread.start()
     deadline = time.monotonic() + 10
-    while not running.started and time.monotonic() < deadline:
+    while not server.started and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert running.started
+    assert server.started
     try:
-        yield app.state.fastmcp_server
+        yield
     finally:
-        running.should_exit = True
+        server.should_exit = True
         thread.join(timeout=10)
     assert not thread.is_alive()
+
+
+@contextmanager
+def serving(listener: socket.socket) -> Iterator[FastMCP]:
+    app = create_app()
+    with running(app, listener):
+        yield app.state.fastmcp_server
 
 
 @pytest.fixture
 def server(listener: socket.socket, base_url: str) -> Iterator[FastMCP]:
     with serving(listener) as server:
         yield server
+
+
+@pytest.fixture(scope="module")
+def bank_records(
+    seeded: None, runner: DatabaseSettings, superuser: DatabaseSettings
+) -> Iterator[None]:
+    """The bank's seed, one case of PREPARER's for each of its disputes, and an
+    approved one of OTHER's."""
+    bank_seed.load(runner, SEED)
+    with connect(superuser) as connection:
+        connection.cursor().executemany(
+            "INSERT INTO app.cases (case_id, preparer_oid, status, dispute_id)"
+            " VALUES (%s, %s, %s, %s)",
+            [
+                (case_id, PREPARER, "in_review", DISPUTES[scenario]["dispute_id"])
+                for scenario, case_id in DISPUTE_CASES.items()
+            ]
+            + [(OTHERS_DISPUTE_CASE, OTHER, "approved", ATM["dispute_id"])],
+        )
+    yield
+    with connect(superuser) as connection:
+        connection.execute(
+            "TRUNCATE bank.ledger_entries, bank.disputes, bank.statements,"
+            " bank.transactions, bank.accounts"
+        )
+
+
+@dataclass
+class Bank:
+    """The mock bank, its requests recorded; `answers` replaces its answer per path."""
+
+    app: ASGIApp
+    requests: list[Request] = field(default_factory=list)
+    answers: dict[str, ASGIApp] = field(default_factory=dict)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        answer = self.app
+        if scope["type"] == "http":
+            self.requests.append(Request(scope))
+            answer = self.answers.get(scope["path"], self.app)
+        await answer(scope, receive, send)
+
+
+@pytest.fixture
+def bank(
+    bank_records: None, base_url: str, bank_listener: socket.socket
+) -> Iterator[Bank]:
+    bank = Bank(mockbank.create_app())
+    with running(bank, bank_listener):
+        yield bank
 
 
 @pytest.fixture
@@ -250,7 +336,8 @@ def call_ids(superuser: DatabaseSettings) -> set[Any]:
 
 
 def logged(caplog: pytest.LogCaptureFixture) -> list[tuple[Any, ...]]:
-    """Principal, operation, case and outcome of each line the gate logged."""
+    """The values of each line the server logged: for the gate's, principal,
+    operation, case and outcome."""
     return [
         record.args
         for record in caplog.records
@@ -817,8 +904,17 @@ def test_the_tool_schemas(base_url: str, token: str) -> None:
         async with Client(f"{base_url}/mcp", auth=token, mode="2026-07-28") as client:
             return await client.list_tools()
 
-    (lookup,) = asyncio.run(tools())
-    assert lookup.name == "citation_lookup"
+    listed = {tool.name: tool for tool in asyncio.run(tools())}
+    assert set(listed) == {"account_activity", "citation_lookup"}
+
+    activity = listed["account_activity"]
+    assert activity.input_schema["additionalProperties"] is False
+    assert activity.input_schema["required"] == ["case_id"]
+    assert activity.input_schema["properties"] == {
+        "case_id": {"type": "string", "format": "uuid"}
+    }
+
+    lookup = listed["citation_lookup"]
     assert lookup.input_schema["additionalProperties"] is False
     assert lookup.input_schema["required"] == ["case_id", "paragraph_id"]
     assert lookup.input_schema["properties"] == {
@@ -949,3 +1045,182 @@ def test_a_hidden_paragraph_answers_as_an_absent_one(
             base_url, token, "citation_lookup", case_id=CASE, paragraph_id=paragraph_id
         )
         assert answer == "no such paragraph"
+
+
+def entry(transaction: dict[str, Any]) -> dict[str, Any]:
+    """A seeded transaction as the bank lists it."""
+    return {
+        "token": transaction["transaction_id"],
+        "date": transaction["posted_on"],
+        **{
+            column: transaction[column]
+            for column in ("amount", "descriptor", "channel", "merchant_country")
+        },
+    }
+
+
+def structured(base_url: str, token: str, tool: str, **arguments: Any) -> Any:
+    """The tool's result as the JSON it was sent in."""
+
+    async def request() -> Any:
+        async with Client(f"{base_url}/mcp", auth=token, mode="2026-07-28") as client:
+            return (await client.call_tool(tool, arguments)).structured_content
+
+    return asyncio.run(request())
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize("scenario", ["atm", "billing_error"])
+def test_account_activity_reads_the_cases_account(
+    scenario: str, base_url: str, token: str, bank: Bank
+) -> None:
+    account_id = DISPUTES[scenario]["account_id"]
+    account = next(a for a in SEED["accounts"] if a["account_id"] == account_id)
+
+    result = structured(
+        base_url, token, "account_activity", case_id=DISPUTE_CASES[scenario]
+    )
+    assert result["account"] == {
+        "token": account_id,
+        "kind": account["kind"],
+        "opened_on": account["opened_on"],
+    }
+    by_token = sorted(result["entries"], key=lambda listed: listed["token"])
+    assert by_token == sorted(
+        (
+            entry(transaction)
+            for transaction in SEED["transactions"]
+            if transaction["account_id"] == account_id
+        ),
+        key=lambda listed: listed["token"],
+    )
+
+
+@pytest.mark.usefixtures("server")
+def test_a_case_without_a_dispute_is_refused(
+    base_url: str, token: str, bank: Bank
+) -> None:
+    answer = refusal(base_url, token, "account_activity", case_id=CASE)
+    assert answer == "the case names no dispute"
+    assert bank.requests == []
+
+
+@pytest.mark.usefixtures("server")
+def test_a_denied_call_reaches_no_bank(
+    base_url: str, token_for: Token, bank: Bank
+) -> None:
+    # An approver may write events on this case, so only the refusal stops the read.
+    approver = token_for(PREPARER, "approver")
+    with contextlib.suppress(ToolError):
+        call(base_url, approver, "account_activity", case_id=OTHERS_DISPUTE_CASE)
+    assert bank.requests == []
+
+    preparer = token_for(OTHER, "preparer")
+    call(base_url, preparer, "account_activity", case_id=OTHERS_DISPUTE_CASE)
+    assert bank.requests != []
+
+
+@pytest.mark.usefixtures("server")
+def test_the_bank_gets_only_its_key(base_url: str, token: str, bank: Bank) -> None:
+    call(base_url, token, "account_activity", case_id=DISPUTE_CASES["atm"])
+    assert [request.headers["Authorization"] for request in bank.requests] == [
+        BANK_KEY
+    ] * 3
+    assert not any(token in str(request.headers) for request in bank.requests)
+
+
+UNAVAILABLE = "the bank is unavailable"
+REFUSED = "the bank refused this server's request"
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("answer", "text"),
+    [
+        (Response(status_code=404), "the bank has no such record"),
+        (Response(status_code=401), REFUSED),
+        (JSONResponse({"detail": [{"type": "uuid_parsing"}]}, 400), REFUSED),
+        (Response(status_code=500), UNAVAILABLE),
+        (Response(status_code=503), UNAVAILABLE),
+        (Response(status_code=307, headers={"Location": "/"}), UNAVAILABLE),
+        (Response("no JSON"), UNAVAILABLE),
+        (JSONResponse({"token": ATM["dispute_id"]}), UNAVAILABLE),
+        (Response("no gzip", headers={"Content-Encoding": "gzip"}), UNAVAILABLE),
+    ],
+    ids=[
+        "404",
+        "401",
+        "400",
+        "500",
+        "503",
+        "another-status",
+        "no-json",
+        "another-model",
+        "undecodable",
+    ],
+)
+def test_each_bank_answer_to_a_read_is_named(
+    answer: Response,
+    text: str,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bank.answers[ATM_PATH] = answer
+    case_id = DISPUTE_CASES["atm"]
+    assert refusal(base_url, token, "account_activity", case_id=case_id) == text
+    assert logged(caplog) == ([(answer.status_code,)] if text == REFUSED else [])
+
+
+def test_a_silent_bank_is_unavailable(
+    listener: socket.socket,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def silent(scope: Scope, receive: Receive, send: Send) -> None:
+        await asyncio.sleep(3)
+
+    bank.answers[ATM_PATH] = silent
+    monkeypatch.setattr(mcp_server, "BANK_TIMEOUT_SECONDS", 0.2)
+    with serving(listener):
+        answer = refusal(
+            base_url,
+            token,
+            "account_activity",
+            timeout=2,
+            case_id=DISPUTE_CASES["atm"],
+        )
+    assert answer == UNAVAILABLE
+
+
+@pytest.mark.usefixtures("bank_records")
+def test_an_absent_bank_is_unavailable(
+    listener: socket.socket,
+    base_url: str,
+    token: str,
+    closed_port: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BANK_URL", f"http://{closed_port}")
+    with serving(listener):
+        answer = refusal(
+            base_url, token, "account_activity", case_id=DISPUTE_CASES["atm"]
+        )
+    assert answer == UNAVAILABLE
+
+
+@pytest.mark.usefixtures("base_url")
+def test_the_bank_key_is_not_printed(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = McpSettings()
+    assert settings.bank_api_key.get_secret_value() == BANK_KEY
+    assert BANK_KEY not in f"{settings!r} {settings} {settings.model_dump_json()}"
+
+    short = BANK_KEY[:-12]
+    monkeypatch.setenv("BANK_API_KEY", short)
+    with pytest.raises(ValidationError) as refused:
+        create_app()
+    assert "bank_api_key" in str(refused.value)
+    assert short not in str(refused.value)
