@@ -1389,18 +1389,28 @@ def test_the_statement_is_the_one_whose_period_holds_the_transaction(
 
 
 @pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("posted_on", "channel"),
+    [("2026-05-04", "deposit"), ("2026-01-02", "card")],
+    ids=["later-deposit", "earlier-card-entry"],
+)
 def test_the_first_deposit_is_the_earliest(
-    base_url: str, token: str, bank: Bank, computed_from: list[dict[str, Any]]
+    posted_on: str,
+    channel: str,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    computed_from: list[dict[str, Any]],
 ) -> None:
-    later_deposit = {
+    added = {
         "token": str(uuid.uuid4()),
-        "date": "2026-05-04",
+        "date": posted_on,
         "amount": 100,
-        "descriptor": "DEPOSIT",
-        "channel": "deposit",
+        "descriptor": channel.upper(),
+        "channel": channel,
         "merchant_country": None,
     }
-    bank.answers["/v1/account_activity"] = activity_with(later_deposit)
+    bank.answers["/v1/account_activity"] = activity_with(added)
     limits(base_url, token, "atm")
     assert computed_from[0]["first_deposit_on"] == date(2026, 1, 5)
 
