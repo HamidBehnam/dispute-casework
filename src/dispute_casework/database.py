@@ -26,7 +26,7 @@ from sqlalchemy import event
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry, PoolResetState
 
-CONNECTION_LIMIT = 16
+CONNECTION_LIMIT = 20
 TIERS = ("tier_public", "tier_full")
 TIER_POOL_SIZE = 2
 TIER_MAX_OVERFLOW = 2
@@ -39,6 +39,8 @@ CHECKPOINTER_CONNECTION: dict[str, Any] = {
 }
 CHECKPOINTER_POOL_SIZE = 4
 BANK_POOL_SIZE = 2
+MCP_APP_POOL_SIZE = 2
+MCP_TIER_POOL_SIZE = 1
 # corpus.load holds its lock session and a one-connection engine as the same login.
 CORPUS_LOAD_CONNECTIONS = 2
 
@@ -167,20 +169,20 @@ def checkpointer_pool(
     )
 
 
-def bank_pool(
-    settings: DatabaseSettings,
+def role_pool(
+    settings: DatabaseSettings, role: str, size: int
 ) -> AsyncConnectionPool[AsyncConnection[DictRow]]:
-    """The mock bank's pool; each request runs its statements in a transaction."""
+    """Autocommit connections bound to one role; the caller opens its transactions."""
     check_pool_budget()
     connection_class, keywords = async_connection(settings)
     return AsyncConnectionPool(
         settings.url.get_secret_value(),
         connection_class=connection_class,
         kwargs=keywords
-        | {"autocommit": True, "row_factory": dict_row, "options": "-c role=bank_rw"},
+        | {"autocommit": True, "row_factory": dict_row, "options": f"-c role={role}"},
         reset=reset_role,
         min_size=1,
-        max_size=BANK_POOL_SIZE,
+        max_size=size,
         open=False,
     )
 
@@ -192,6 +194,8 @@ def check_pool_budget() -> None:
         len(TIERS) * (TIER_POOL_SIZE + TIER_MAX_OVERFLOW)
         + CHECKPOINTER_POOL_SIZE
         + BANK_POOL_SIZE
+        + MCP_APP_POOL_SIZE
+        + len(TIERS) * MCP_TIER_POOL_SIZE
         + CORPUS_LOAD_CONNECTIONS
     )
     if pooled > CONNECTION_LIMIT:
