@@ -101,6 +101,14 @@ LATER_DATES = (
     "error_found_on",
 )
 ATM_PATH = f"/v2/disputes/{ATM['dispute_id']}"
+ATM_DISPUTE = {
+    "token": ATM["dispute_id"],
+    "account_token": ATM["account_id"],
+    "transaction": {"token": ATM["transaction_id"]},
+    "amount": ATM["amount"],
+    "notice_received_on": ATM["notice_received_on"],
+    "amounts": {"cardholder": {"provisional": 0}},
+}
 
 Token = Callable[..., str]
 AddTool = Callable[..., None]
@@ -1175,6 +1183,7 @@ REFUSED = "the bank refused this server's request"
         (Response(status_code=500), UNAVAILABLE),
         (Response(status_code=503), UNAVAILABLE),
         (Response(status_code=307, headers={"Location": "/"}), UNAVAILABLE),
+        (JSONResponse(ATM_DISPUTE, 203), UNAVAILABLE),
         (Response("no JSON"), UNAVAILABLE),
         (JSONResponse({"token": ATM["dispute_id"]}), UNAVAILABLE),
         (Response("no gzip", headers={"Content-Encoding": "gzip"}), UNAVAILABLE),
@@ -1186,6 +1195,7 @@ REFUSED = "the bank refused this server's request"
         "500",
         "503",
         "another-status",
+        "another-success",
         "no-json",
         "another-model",
         "undecodable",
