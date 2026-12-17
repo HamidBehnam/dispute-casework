@@ -30,6 +30,7 @@ from pydantic import (
     AnyHttpUrl,
     BaseModel,
     BeforeValidator,
+    ConfigDict,
     Field,
     TypeAdapter,
     ValidationError,
@@ -65,6 +66,8 @@ from dispute_casework.mockbank import (
     ActivityList,
     BankSettings,
     Dispute,
+    ManagementOperation,
+    ManagementOperationRequest,
     StatementList,
 )
 
@@ -76,16 +79,34 @@ CASE_BY_ID = """
     FROM app.cases
     WHERE case_id = %s
 """
-# The query that finds each tool's case; a tool without one is refused.
+CASE_BY_ACTION = """
+    SELECT c.case_id, c.preparer_oid, c.status,
+        COALESCE((SELECT writes_enabled FROM app.system_flags), false) AS writes_enabled
+    FROM app.actions a
+    JOIN app.cases c ON c.case_id = a.case_id
+    WHERE a.action_id = %s
+"""
+# The argument that names each tool's case and the query that finds the case; a tool
+# without one is refused.
 CASE_QUERIES = {
-    "account_activity": CASE_BY_ID,
-    "deadlines": CASE_BY_ID,
-    "citation_lookup": CASE_BY_ID,
+    "account_activity": ("case_id", CASE_BY_ID),
+    "deadlines": ("case_id", CASE_BY_ID),
+    "citation_lookup": ("case_id", CASE_BY_ID),
+    "post_action": ("action_id", CASE_BY_ACTION),
 }
 
 RECORD_EVENT = """
-    INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation, outcome)
-    VALUES (%s, %s, %s, %s, %s)
+    INSERT INTO app.audit_events
+        (case_id, actor_oid, call_id, operation, outcome, action_id)
+    VALUES (%s, %s, %s, %s, %s, %s)
+"""
+
+APPROVED_ACTION = """
+    SELECT a.payload, c.dispute_id
+    FROM app.actions a
+    JOIN app.approvals p ON p.action_id = a.action_id AND p.decision = 'approve'
+    JOIN app.cases c ON c.case_id = a.case_id
+    WHERE a.action_id = %s
 """
 
 DISPUTE_OF_CASE = """
@@ -102,6 +123,9 @@ PARAGRAPH_BY_ID = """
 
 BANK_TIMEOUT_SECONDS = 10
 BANK_UNAVAILABLE = "the bank is unavailable"
+BANK_REFUSED = "the bank refused this server's request"
+UNPOSTABLE = "the approved payload cannot be posted"
+OUTCOME_UNKNOWN = "the outcome is unknown; call again with the same action"
 
 # 1005.2(l) counts the territories and possessions of the United States as states.
 IN_STATE_COUNTRIES = {"USA", "PRI", "GUM", "VIR", "ASM", "MNP", "UMI"}
@@ -130,6 +154,10 @@ APPLIES: dict[str, Applies] = {
 CREDIT_EXCEPTIONS = ("1005.11(c)(2)(i)(A)", "1005.11(c)(2)(i)(B)")
 
 logger = logging.getLogger(__name__)
+
+
+class OutcomeUnknown(ToolError):
+    """A post whose answer was lost: the bank may hold its entry."""
 
 
 class McpSettings(BankSettings):
@@ -164,6 +192,34 @@ class CaseDeadline(Deadline):
 class CaseDeadlines(BaseModel):
     notice_timely: bool
     deadlines: list[CaseDeadline]
+
+
+class ApprovedPayload(BaseModel):
+    """What an approved provisional credit posts: nothing more, nothing less."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["provisional_credit"]
+    account_id: UUID
+    dispute_id: UUID
+    # The ledger's amount is a bigint.
+    amount: int = Field(ge=1, le=2**63 - 1, strict=True)
+
+
+class PostedOperation(BaseModel):
+    """The bank's entry for the action; amounts are US dollar cents."""
+
+    token: UUID
+    amount: int
+    effective_date: date
+    dispute_id: UUID
+
+
+class BankRefusal(BaseModel):
+    """A 400's detail: a text for a second credit on a dispute, a list for a
+    malformed request."""
+
+    detail: str | list[Any]
 
 
 class Citation(BaseModel):
@@ -245,24 +301,26 @@ async def record_event(
     call_id: UUID,
     operation: str,
     case_id: str,
+    action_id: UUID | None,
     outcome: str,
 ) -> None:
     async with principal_transaction(pool, principal) as connection:
         await connection.execute(
-            RECORD_EVENT, [case_id, principal.oid, call_id, operation, outcome]
+            RECORD_EVENT,
+            [case_id, principal.oid, call_id, operation, outcome, action_id],
         )
 
 
 def log_call(
-    principal: Principal | None, operation: str, case_id: object, outcome: str
+    principal: Principal | None, operation: str, key: object, outcome: str
 ) -> None:
-    """The line for an outcome that no audit event holds."""
+    """The line for an outcome that no audit event holds; key is the case or action
+    ID the call names."""
     logger.warning(
-        "tool call without an audit event: principal=%s operation=%r case=%r"
-        " outcome=%r",
+        "tool call without an audit event: principal=%s operation=%r id=%r outcome=%r",
         principal.oid if principal else None,
         operation,
-        case_id,
+        key,
         outcome,
     )
 
@@ -279,27 +337,36 @@ class CaseGate(Middleware):
     ) -> ToolResult:
         tool = context.message.name
         operation = f"call:{tool}"
-        case_id = (context.message.arguments or {}).get("case_id")
+        arguments = context.message.arguments or {}
         if tool not in CASE_QUERIES:
-            log_call(None, operation, case_id, "no case query")
+            log_call(None, operation, arguments.get("case_id"), "no case query")
             raise ToolError("not allowed")
+        argument, query = CASE_QUERIES[tool]
+        key = arguments.get(argument)
         try:
             principal = caller()
         except ValidationError:
-            log_call(None, operation, case_id, "no valid principal")
+            log_call(None, operation, key, "no valid principal")
             raise ToolError("the token names no valid principal") from None
 
         resources = get_context().lifespan_context
         pool: Pool = resources["app"]
-        log = partial(log_call, principal, operation, case_id)
+        log = partial(log_call, principal, operation, key)
 
         try:
-            case = await read_case(pool, principal, CASE_QUERIES[tool], case_id)
+            case = await read_case(pool, principal, query, key)
             if case is None:
                 log("no such case")
                 raise ToolError("no such case")
+            action_id = UUID(str(key)) if argument == "action_id" else None
             record = partial(
-                record_event, pool, principal, uuid4(), operation, case.case_id
+                record_event,
+                pool,
+                principal,
+                uuid4(),
+                operation,
+                case.case_id,
+                action_id,
             )
             if not await authorize(resources["cerbos"], principal, operation, case):
                 try:
@@ -324,6 +391,9 @@ class CaseGate(Middleware):
         except asyncio.CancelledError:
             log("unknown")
             raise
+        except OutcomeUnknown:
+            await record_or_log("unknown")
+            raise
         except Exception:
             await record_or_log("failed")
             raise
@@ -345,7 +415,7 @@ async def read_bank[Answer: BaseModel](
         raise ToolError("the bank has no such record")
     if response.status_code in (400, 401):
         logger.warning("the bank refused a read: status=%s", response.status_code)
-        raise ToolError("the bank refused this server's request")
+        raise ToolError(BANK_REFUSED)
     raise ToolError(BANK_UNAVAILABLE)
 
 
@@ -468,6 +538,63 @@ async def citation_lookup(case_id: UUID, paragraph_id: str) -> Citation:
     return Citation(**row)
 
 
+async def post_action(action_id: UUID) -> PostedOperation:
+    """Posts an approved action to the bank, once.
+
+    The action ID is the bank's idempotency key: a repeated call answers the
+    action's first entry.
+    """
+    resources = get_context().lifespan_context
+    async with principal_transaction(resources["app"], caller()) as connection:
+        row = await (await connection.execute(APPROVED_ACTION, [action_id])).fetchone()
+    if row is None:
+        raise ToolError("the action is not approved")
+    try:
+        payload = ApprovedPayload.model_validate(row["payload"])
+    except ValidationError:
+        raise ToolError(UNPOSTABLE) from None
+    if payload.dispute_id != row["dispute_id"]:
+        raise ToolError(UNPOSTABLE)
+
+    operation = ManagementOperationRequest(
+        token=action_id,
+        category="MANAGEMENT_DISPUTE",
+        event_type="PROVISIONAL_CREDIT",
+        direction="CREDIT",
+        financial_account_token=payload.account_id,
+        amount=payload.amount,
+    )
+    bank: httpx.AsyncClient = resources["bank"]
+    try:
+        response = await bank.post(
+            "/v1/management_operations", json=operation.model_dump(mode="json")
+        )
+        if response.status_code == 200:
+            posted = ManagementOperation.model_validate_json(response.content)
+            return PostedOperation(
+                token=posted.token,
+                amount=posted.settled_amount,
+                effective_date=posted.events[0].effective_date,
+                dispute_id=posted.external_resource.external_resource_token,
+            )
+        second_credit = response.status_code == 400 and isinstance(
+            BankRefusal.model_validate_json(response.content).detail, str
+        )
+    except httpx.RequestError, ValidationError:
+        # The bank commits before it answers, so the entry may stand.
+        raise OutcomeUnknown(OUTCOME_UNKNOWN) from None
+    if response.status_code == 404:
+        raise ToolError("the bank holds no approved action with this payload")
+    if second_credit:
+        raise ToolError("the dispute already has a provisional credit")
+    if response.status_code in (400, 401):
+        logger.warning("the bank refused a post: status=%s", response.status_code)
+        raise ToolError(BANK_REFUSED)
+    if response.status_code == 422:
+        raise ToolError("this action was posted with other fields")
+    raise OutcomeUnknown(OUTCOME_UNKNOWN)
+
+
 def create_app() -> StarletteWithLifespan:
     identity = IdentitySettings()
     # A client asks Entra for the scope by this URI; the token's scp has the short name.
@@ -483,7 +610,7 @@ def create_app() -> StarletteWithLifespan:
         ),
         lifespan=lifespan,
         middleware=[CaseGate()],
-        tools=[account_activity, deadlines, citation_lookup],
+        tools=[account_activity, deadlines, citation_lookup, post_action],
         strict_input_validation=True,
         mask_error_details=True,
     )
