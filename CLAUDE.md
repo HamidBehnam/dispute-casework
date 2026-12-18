@@ -29,7 +29,7 @@ In `web/`, on Node 26 (`.nvmrc`), with `VITE_TENANT_ID`, `VITE_WEB_CLIENT_ID` an
     npm audit
     npm run build
 
-The live sign-in suite runs locally and never in CI. It needs the web build, the `edge` service (`docker compose --profile live up -d --wait`), the backend on port 8001 (`uv run uvicorn dispute_casework.api:create_app --factory --port 8001`), an Azure CLI sign-in to both tenants, and `ORIGIN_HEADER_SECRET`, `IDENTITY_TENANT_ID`, `API_CLIENT_ID`, `MCP_CLIENT_ID`, `IDENTITY_DOMAIN`, `ARM_TENANT_ID` and `OBSERVATIONS_DIR` in the environment:
+The live sign-in suite runs locally and never in CI. It needs the web build, the `edge` service (`docker compose --profile live up -d --wait`), the backend on port 8001 (`uv run uvicorn dispute_casework.api:create_app --factory --port 8001`), an Azure CLI sign-in to both tenants, and `ORIGIN_HEADER_SECRET`, `IDENTITY_TENANT_ID`, `API_CLIENT_ID`, `MCP_CLIENT_ID`, `IDENTITY_DOMAIN`, `ARM_TENANT_ID`, `MCP_URL` and `OBSERVATIONS_DIR` in the environment:
 
     uv run pytest -m live tests/test_live_identity.py
 
