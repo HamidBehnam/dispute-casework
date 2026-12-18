@@ -1,6 +1,7 @@
-"""The MCP server: every MCP request needs a token Entra issued for this server; its
-protected-resource metadata, which names that tenant and scope, is open. Every tool
-call is decided on its case before the tool runs, and recorded."""
+"""The MCP server: every MCP request needs a token Entra issued for this server. Its
+protected-resource metadata, which names the issuing tenant and the scope a client
+asks for, is open. Every tool call is decided on its case before the tool runs, and
+recorded."""
 
 import asyncio
 import logging
