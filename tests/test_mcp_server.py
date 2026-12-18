@@ -1656,6 +1656,60 @@ def test_a_missing_switch_row_denies_post_action(
     assert structured(base_url, approver, "post_action", action_id=action_id)
 
 
+@pytest.fixture
+def case_status(superuser: DatabaseSettings) -> Iterator[Callable[[str], None]]:
+    """Moves OTHER's approved case of the ATM dispute to another status until the
+    test ends."""
+
+    def move(status: str) -> None:
+        with connect(superuser) as connection:
+            connection.execute(
+                "UPDATE app.cases SET status = %s WHERE case_id = %s",
+                [status, OTHERS_DISPUTE_CASE],
+            )
+
+    yield move
+    move("approved")
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    "status", ["awaiting_approval", "returned", "rejected", "executed", "closed"]
+)
+def test_a_case_not_in_approved_denies_post_action(
+    status: str,
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    case_status: Callable[[str], None],
+    bank: Bank,
+    superuser: DatabaseSettings,
+) -> None:
+    action_id = approved()
+    case_status(status)
+    assert refusal(base_url, approver, "post_action", action_id=action_id) == (
+        "not allowed"
+    )
+    assert bank.requests == []
+    assert post_events(superuser) == [(OTHERS_DISPUTE_CASE, action_id, "denied")]
+
+
+@pytest.mark.usefixtures("server")
+def test_the_cases_preparer_is_denied_post_action(
+    base_url: str,
+    token_for: Token,
+    approved: Callable[..., str],
+    bank: Bank,
+    superuser: DatabaseSettings,
+) -> None:
+    action_id = approved()
+    preparer = token_for(OTHER, "preparer", "approver")
+    answer = refusal(base_url, preparer, "post_action", action_id=action_id)
+    assert answer == "not allowed"
+    assert bank.requests == []
+    assert post_events(superuser) == [(OTHERS_DISPUTE_CASE, action_id, "denied")]
+
+
 @pytest.mark.usefixtures("server", "approved")
 def test_a_missing_action_is_no_such_case(
     base_url: str, approver: str, bank: Bank, asked: list[str]
