@@ -48,7 +48,6 @@ from dispute_casework.authz import (
 from dispute_casework.database import (
     MCP_APP_POOL_SIZE,
     MCP_TIER_POOL_SIZE,
-    TIERS,
     DatabaseSettings,
     role_pool,
 )
@@ -240,18 +239,18 @@ class Citation(BaseModel):
 @asynccontextmanager
 async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     settings, bank_settings = DatabaseSettings(), McpSettings()
-    tiers = {tier: role_pool(settings, tier, MCP_TIER_POOL_SIZE) for tier in TIERS}
     async with (
         pdp_client(PDP_ADDRESS) as cerbos,
         role_pool(settings, "app_rw", MCP_APP_POOL_SIZE) as app,
-        tiers["tier_public"],
-        tiers["tier_full"],
+        role_pool(settings, "tier_public", MCP_TIER_POOL_SIZE) as tier_public,
+        role_pool(settings, "tier_full", MCP_TIER_POOL_SIZE) as tier_full,
         httpx.AsyncClient(
             base_url=str(bank_settings.bank_url),
             headers={"Authorization": bank_settings.bank_api_key.get_secret_value()},
             timeout=BANK_TIMEOUT_SECONDS,
         ) as bank,
     ):
+        tiers = {"tier_public": tier_public, "tier_full": tier_full}
         yield {"cerbos": cerbos, "app": app, "tiers": tiers, "bank": bank}
 
 
