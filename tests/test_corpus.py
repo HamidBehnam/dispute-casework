@@ -25,6 +25,7 @@ from dispute_casework import corpus
 from dispute_casework.corpus import (
     DEFAULT_SNAPSHOT_DIR,
     LOAD_LOCK,
+    PART,
     SNAPSHOT,
     SNAPSHOT_DIR,
     chunk_contents,
@@ -287,6 +288,20 @@ def test_each_loaded_chunk_carries_its_paragraphs_own_text(
     assert own_texts == {paragraph_id: text[paragraph_id] for paragraph_id in own_texts}
 
 
+def test_each_procedure_record_carries_its_paragraphs_own_text() -> None:
+    _, chunks, _ = read_corpus(DEFAULT_SNAPSHOT_DIR)
+    cited = {c["paragraph_id"] for c in chunks if c["source"] != "procedure"}
+    text = {
+        paragraph.paragraph_id: paragraph.text
+        for procedure in read_procedures(DEFAULT_SNAPSHOT_DIR / "procedures", cited)
+        for paragraph in procedure.paragraphs(PART)
+    }
+    own_texts = {
+        c["paragraph_id"]: c["own_text"] for c in chunks if c["source"] == "procedure"
+    }
+    assert own_texts == text
+
+
 def tier_rows(database: DatabaseSettings, tier: str) -> list[tuple[str, str]]:
     with connect(database, options=f"-c role={tier}") as connection:
         return connection.execute(
@@ -498,6 +513,19 @@ def test_load_refuses_a_chunk_its_sources_do_not_rebuild(tmp_path: Path) -> None
 
     directory = edited_default_copy(tmp_path, edit_chunks=edit)
     with pytest.raises(ValueError, match=re.escape("1005.11(c)(1) is not the chunk")):
+        load(UNREACHED, directory, UNUSED)
+
+
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_chunk_of_a_paragraph_its_sources_do_not_hold(
+    tmp_path: Path,
+) -> None:
+    def add(chunks: list[dict[str, Any]]) -> None:
+        regulation = next(c for c in chunks if c["paragraph_id"] == "1005.11(c)(1)")
+        chunks.append(regulation | {"paragraph_id": "1005.11(c)(9)"})
+
+    directory = edited_default_copy(tmp_path, edit_chunks=add)
+    with pytest.raises(ValueError, match=re.escape("1005.11(c)(9) is not the chunk")):
         load(UNREACHED, directory, UNUSED)
 
 
