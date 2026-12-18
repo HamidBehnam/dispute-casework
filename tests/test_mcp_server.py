@@ -396,9 +396,9 @@ def refusal(base_url: str, token: str, tool: str, **arguments: Any) -> str:
 
 
 @pytest.mark.usefixtures("server")
-@pytest.mark.parametrize("audience", [None, "api"], ids=["no-token", "api-audience"])
+@pytest.mark.parametrize("api_token", [False, True], ids=["no-token", "api-audience"])
 def test_a_request_without_an_mcp_token_is_refused(
-    audience: str | None,
+    api_token: bool,
     base_url: str,
     token: str,
     identity: IdentitySettings,
@@ -407,7 +407,7 @@ def test_a_request_without_an_mcp_token_is_refused(
 ) -> None:
     headers = (
         {"Authorization": f"Bearer {sign(claims(identity.api_client_id))}"}
-        if audience
+        if api_token
         else {}
     )
     assert initialize(base_url, **headers).status_code == 401
