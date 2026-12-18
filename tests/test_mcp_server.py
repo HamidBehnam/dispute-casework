@@ -1947,7 +1947,7 @@ def test_the_banks_own_refusals_are_named(
     ids=[
         "another-kind",
         "amount-as-text",
-        "no-amount",
+        "zero-amount",
         "amount-past-bigint",
         "extra-key",
         "no-account",
