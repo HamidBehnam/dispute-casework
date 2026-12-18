@@ -23,10 +23,6 @@ depends_on = None
 OUTCOMES = ("allowed", "denied", "succeeded", "failed", "unknown")
 
 
-def one_of(values: tuple[str, ...]) -> str:
-    return ", ".join(f"'{value}'" for value in values)
-
-
 def upgrade(
     make_engine: Callable[[], PGEngine], connect: Callable[..., Connection[Any]]
 ) -> None:
@@ -50,7 +46,7 @@ def upgrade(
     op.create_check_constraint(
         "audit_outcome",
         "audit_events",
-        f"outcome IN ({one_of(OUTCOMES)})",
+        sa.column("outcome").in_(OUTCOMES),
         schema="app",
     )
     op.execute(
