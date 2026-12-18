@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -33,9 +33,11 @@ from dispute_casework import identity as identity_module
 from dispute_casework.authz import Case, authorize
 from dispute_casework.corpus import (
     DEFAULT_SNAPSHOT_DIR,
+    MANIFEST,
     SNAPSHOT_DIR,
     load,
     read_corpus,
+    sha256,
 )
 from dispute_casework.database import DatabaseSettings, connect, role_pool
 from dispute_casework.deadlines import Deadlines, compute_deadlines
@@ -838,6 +840,7 @@ def test_each_call_leaves_its_events(
         (CASE, PREPARER, OPERATION, "allowed"),
         (CASE, PREPARER, OPERATION, outcome),
     ]
+    assert [action_id for _, action_id, _ in post_events(superuser)] == [None, None]
     assert len(call_ids(superuser)) == 1
     assert logged(caplog) == []
 
@@ -1040,6 +1043,14 @@ def test_a_citation_on_the_default_snapshot_is_the_paragraphs_own_text(
         base_url, token, "citation_lookup", case_id=CASE, paragraph_id=CREDIT_PARAGRAPH
     )
     assert citation.text == CREDIT_TEXT
+
+
+@pytest.mark.usefixtures("server", "default_loaded")
+def test_a_citation_names_the_active_snapshot(base_url: str, token: str) -> None:
+    citation = call(
+        base_url, token, "citation_lookup", case_id=CASE, paragraph_id=CREDIT_PARAGRAPH
+    )
+    assert citation.corpus_snapshot == sha256(DEFAULT_SNAPSHOT_DIR / MANIFEST)
 
 
 @pytest.mark.usefixtures("server")
@@ -1710,10 +1721,15 @@ def test_the_cases_preparer_is_denied_post_action(
     assert post_events(superuser) == [(OTHERS_DISPUTE_CASE, action_id, "denied")]
 
 
-@pytest.mark.usefixtures("server", "approved")
+@pytest.mark.usefixtures("server")
 def test_a_missing_action_is_no_such_case(
-    base_url: str, approver: str, bank: Bank, asked: list[str]
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+    asked: list[str],
 ) -> None:
+    approved()
     answer = refusal(base_url, approver, "post_action", action_id=str(uuid.uuid4()))
     assert answer == "no such case"
     assert asked == bank.requests == []
@@ -1728,10 +1744,59 @@ def test_an_unapproved_action_is_not_posted(
     approved: Callable[..., str],
     bank: Bank,
 ) -> None:
+    approved()
     action_id = approved(decision=decision)
     answer = refusal(base_url, approver, "post_action", action_id=action_id)
     assert answer == "the action is not approved"
     assert bank.requests == []
+
+
+@pytest.mark.usefixtures("server")
+def test_an_approved_cent_is_posted(
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+    superuser: DatabaseSettings,
+) -> None:
+    action_id = approved(ATM_CREDIT | {"amount": 1})
+    posted = structured(base_url, approver, "post_action", action_id=action_id)
+    assert posted["amount"] == 1
+    assert ledger(superuser) == [(action_id, ATM["account_id"], ATM["dispute_id"], 1)]
+
+
+@pytest.mark.usefixtures("server")
+def test_the_answer_is_the_banks_entry(
+    base_url: str, approver: str, approved: Callable[..., str], bank: Bank
+) -> None:
+    posted_at = datetime(2026, 6, 1, 14, tzinfo=UTC)
+    entry = mockbank.ManagementOperation(
+        token=uuid.uuid4(),
+        financial_account_token=ATM["account_id"],
+        settled_amount=ATM["amount"] + 1,
+        events=[
+            mockbank.ManagementOperationEvent(
+                token=uuid.uuid4(),
+                type="PROVISIONAL_CREDIT",
+                amount=ATM["amount"] + 1,
+                effective_date=posted_at.date(),
+                created=posted_at,
+            )
+        ],
+        external_resource=mockbank.ExternalResource(
+            external_resource_token=uuid.uuid4()
+        ),
+        created=posted_at,
+        updated=posted_at,
+    )
+    bank.answers[POST_PATH] = JSONResponse(entry.model_dump(mode="json"))
+    action_id = approved()
+    assert structured(base_url, approver, "post_action", action_id=action_id) == {
+        "token": str(entry.token),
+        "amount": entry.settled_amount,
+        "effective_date": "2026-06-01",
+        "dispute_id": str(entry.external_resource.external_resource_token),
+    }
 
 
 @pytest.mark.usefixtures("server")
