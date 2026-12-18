@@ -87,6 +87,15 @@ resource "azurerm_key_vault_secret" "origin_header" {
   depends_on = [azurerm_role_assignment.secrets_officer]
 }
 
+resource "azurerm_key_vault_secret" "bank_api_key" {
+  name             = "bank-api-key"
+  key_vault_id     = azurerm_key_vault.dcw.id
+  value_wo         = var.bank_api_key
+  value_wo_version = 1
+
+  depends_on = [azurerm_role_assignment.secrets_officer]
+}
+
 # The key is generated inside the vault; the pending request's CSR is signed by
 # Cloudflare's Origin CA and merged back. The key is exportable because the
 # environment imports the certificate, key included, through the platform identity.
@@ -168,6 +177,12 @@ resource "azurerm_container_app" "dcw" {
     name                = "origin-header-secret"
     identity            = azurerm_user_assigned_identity.platform.id
     key_vault_secret_id = azurerm_key_vault_secret.origin_header.versionless_id
+  }
+
+  secret {
+    name                = "bank-api-key"
+    identity            = azurerm_user_assigned_identity.platform.id
+    key_vault_secret_id = azurerm_key_vault_secret.bank_api_key.versionless_id
   }
 
   ingress {
@@ -329,15 +344,36 @@ resource "azurerm_container_app" "dcw" {
     }
 
     container {
-      name   = "mcp"
-      image  = local.backend_image
-      cpu    = 0.13
-      memory = "0.25Gi"
-      args   = ["--port", "8001"]
+      name    = "mcp"
+      image   = local.backend_image
+      cpu     = 0.13
+      memory  = "0.25Gi"
+      command = ["uvicorn", "dispute_casework.mcp_server:create_app", "--factory", "--host", "0.0.0.0"]
+      args    = ["--port", "8001"]
 
       env {
-        name        = "ORIGIN_HEADER_SECRET"
-        secret_name = "origin-header-secret"
+        name  = "MCP_URL"
+        value = "http://127.0.0.1:8001"
+      }
+      env {
+        name  = "DATABASE_URL"
+        value = var.database_url
+      }
+      env {
+        name  = "BANK_URL"
+        value = "http://127.0.0.1:8002"
+      }
+      env {
+        name        = "BANK_API_KEY"
+        secret_name = "bank-api-key"
+      }
+      env {
+        name  = "AZURE_TOKEN_CREDENTIALS"
+        value = "managedidentitycredential"
+      }
+      env {
+        name  = "AZURE_CLIENT_ID"
+        value = azurerm_user_assigned_identity.main.client_id
       }
       dynamic "env" {
         for_each = local.identity_env
