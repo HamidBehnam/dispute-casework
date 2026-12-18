@@ -419,14 +419,18 @@ async def read_bank[Answer: BaseModel](
     raise ToolError(BANK_UNAVAILABLE)
 
 
-async def read_dispute(case_id: UUID) -> Dispute:
-    """The bank's record of the one dispute the case is about."""
+async def read_account(case_id: UUID) -> tuple[Dispute, Account]:
+    """The bank's record of the one dispute the case is about, and of its account."""
     pool: Pool = get_context().lifespan_context["app"]
     async with principal_transaction(pool, caller()) as connection:
         row = await (await connection.execute(DISPUTE_OF_CASE, [case_id])).fetchone()
     if row is None:
         raise ToolError("the case names no dispute")
-    return await read_bank(Dispute, f"/v2/disputes/{row['dispute_id']}")
+    dispute = await read_bank(Dispute, f"/v2/disputes/{row['dispute_id']}")
+    account = await read_bank(
+        Account, f"/v1/financial_accounts/{dispute.account_token}"
+    )
+    return dispute, account
 
 
 async def account_activity(case_id: UUID) -> AccountActivity:
@@ -434,11 +438,11 @@ async def account_activity(case_id: UUID) -> AccountActivity:
 
     Amounts are US dollar cents; an amount below zero left the account.
     """
-    dispute = await read_dispute(case_id)
-    account_token = str(dispute.account_token)
-    account = await read_bank(Account, f"/v1/financial_accounts/{account_token}")
+    dispute, account = await read_account(case_id)
     activity = await read_bank(
-        ActivityList, "/v1/account_activity", financial_account_token=account_token
+        ActivityList,
+        "/v1/account_activity",
+        financial_account_token=str(dispute.account_token),
     )
     return AccountActivity(
         account=OpenedAccount(
@@ -463,9 +467,8 @@ async def deadlines(
     days, so the new-account periods do not apply. The three dates are given once
     they are known.
     """
-    dispute = await read_dispute(case_id)
+    dispute, account = await read_account(case_id)
     account_token = str(dispute.account_token)
-    account = await read_bank(Account, f"/v1/financial_accounts/{account_token}")
     if account.kind == "credit_card":
         raise ToolError("Regulation E does not cover a credit card account")
     activity = await read_bank(
