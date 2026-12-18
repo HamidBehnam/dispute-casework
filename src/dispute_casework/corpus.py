@@ -202,22 +202,19 @@ def read_corpus(
         (directory / XML).read_bytes(), (directory / HTML).read_bytes()
     )
     paragraphs += [p for procedure in procedures for p in procedure.paragraphs(PART)]
+    contents = chunk_contents(paragraphs, manifest["content_format_version"])
     rebuilt = {
-        paragraph.paragraph_id: (content, paragraph.text)
-        for paragraph, content in zip(
-            paragraphs,
-            chunk_contents(paragraphs, manifest["content_format_version"]),
-            strict=True,
-        )
+        paragraph.paragraph_id: content
+        for paragraph, content in zip(paragraphs, contents, strict=True)
     }
+    own_texts = {paragraph.paragraph_id: paragraph.text for paragraph in paragraphs}
     for chunk in chunks:
-        found = rebuilt.get(chunk["paragraph_id"])
-        if found is None or found[0] != chunk["content"]:
+        if rebuilt.get(chunk["paragraph_id"]) != chunk["content"]:
             raise ValueError(
                 f"{chunk['paragraph_id']} is not the chunk {XML}, {HTML} and"
                 f" {PROCEDURES}/ rebuild"
             )
-        chunk["own_text"] = found[1]
+        chunk["own_text"] = own_texts[chunk["paragraph_id"]]
     vectors = np.load(directory / EMBEDDINGS)
     if (
         vectors.shape != (len(chunks), EMBEDDING_DIMENSIONS)
