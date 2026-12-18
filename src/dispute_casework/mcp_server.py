@@ -577,16 +577,15 @@ async def post_action(action_id: UUID) -> PostedOperation:
                 effective_date=posted.events[0].effective_date,
                 dispute_id=posted.external_resource.external_resource_token,
             )
-        second_credit = response.status_code == 400 and isinstance(
-            BankRefusal.model_validate_json(response.content).detail, str
-        )
+        if response.status_code == 400:
+            refusal = BankRefusal.model_validate_json(response.content)
+            if isinstance(refusal.detail, str):
+                raise ToolError("the dispute already has a provisional credit")
     except httpx.RequestError, ValidationError:
         # The bank commits before it answers, so the entry may stand.
         raise OutcomeUnknown(OUTCOME_UNKNOWN) from None
     if response.status_code == 404:
         raise ToolError("the bank holds no approved action with this payload")
-    if second_credit:
-        raise ToolError("the dispute already has a provisional credit")
     if response.status_code in (400, 401):
         logger.warning("the bank refused a post: status=%s", response.status_code)
         raise ToolError(BANK_REFUSED)
