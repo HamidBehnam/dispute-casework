@@ -165,7 +165,6 @@ def read_corpus(
                 f"{chunk['paragraph_id']} is labelled {chunk['access_label']};"
                 f" the rule is {rule}"
             )
-    # Every procedure record must be a reviewed file's paragraph, as rendered.
     folder = directory / PROCEDURES
     procedures = (
         read_procedures(
