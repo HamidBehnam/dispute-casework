@@ -183,11 +183,8 @@ def read_corpus(
         raise ValueError(f"{PROCEDURES}/ holds files {MANIFEST} does not list")
     expected = {}
     for procedure in procedures:
-        paragraphs = procedure.paragraphs(PART)
-        contents = chunk_contents(paragraphs, manifest["content_format_version"])
-        for paragraph, content in zip(paragraphs, contents, strict=True):
+        for paragraph in procedure.paragraphs(PART):
             expected[paragraph.paragraph_id] = {
-                "content": content,
                 "access_label": procedure.record.access_label,
                 "procedure_id": procedure.record.procedure_id,
                 "procedure_version": procedure.record.version,

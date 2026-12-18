@@ -1025,7 +1025,7 @@ def test_load_refuses_a_procedure_paragraph_whose_text_is_not_its_files(
         public["content"] = restricted["content"]
 
     directory = edited_default_copy(tmp_path, edit_chunks=swap_text)
-    with pytest.raises(ValueError, match="does not match its procedure file"):
+    with pytest.raises(ValueError, match="is not the chunk"):
         load(UNREACHED, directory, UNUSED)
 
 
