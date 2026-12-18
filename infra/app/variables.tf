@@ -41,6 +41,22 @@ variable "origin_header_secret" {
   }
 }
 
+variable "bank_api_key" {
+  type        = string
+  description = "Key the MCP server sends to the bank. Supplied through TF_VAR_bank_api_key, never committed; stored in Key Vault."
+  sensitive   = true
+
+  validation {
+    condition     = length(var.bank_api_key) >= 32
+    error_message = "The bank API key must be at least 32 characters; the bank refuses to start on a shorter one."
+  }
+}
+
+variable "database_url" {
+  type        = string
+  description = "libpq URI the MCP server signs in with: the server's host, database dcw and the login that holds dcw_service, with no password, so the sign-in is Entra's. Supplied through TF_VAR_database_url."
+}
+
 variable "origin_certificate_issued" {
   type        = bool
   description = "True once the signed Origin CA certificate has been merged into the Key Vault certificate, which lets the environment import it and bind the custom domain. Changed in the tree, not in the shell."

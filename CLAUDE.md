@@ -50,6 +50,10 @@ Its seed file is regenerated, and loaded into an empty bank as bank_owner:
     uv run python -m dispute_casework.bank_build
     uv run python -m dispute_casework.bank_seed
 
+The MCP server, which the live suite's tool-call case also needs beside Compose's Cerbos and Postgres, runs with `DATABASE_URL`, `BANK_URL`, `BANK_API_KEY`, `MCP_URL` (`http://127.0.0.1:8003`), `IDENTITY_TENANT_ID`, `API_CLIENT_ID` and `MCP_CLIENT_ID` in the environment:
+
+    uv run uvicorn dispute_casework.mcp_server:create_app --factory --port 8003
+
 ## Code
 
 - Maximum simplicity, subject to four constraints holding at once: correct (including failure paths, authorization paths and idempotency of writes); industry-standard (how it is done in production today, never a tutorial pattern); acceptable to a senior reviewer without changes; self-explanatory. When they conflict: correct, then industry-standard, then acceptable, then simple.

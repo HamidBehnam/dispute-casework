@@ -3,10 +3,11 @@
 Local only and never in CI: selected with `-m live`. The backend serves the web
 build behind the compose `edge` proxy on LIVE_ORIGIN (http://localhost:8000), which
 adds the origin header as the production edge does; the Azure CLI is signed in to
-both tenants. Each test appends what it observed to OBSERVATIONS_DIR as one JSON
-line, in a `finally`, whatever the outcome: claim names, types and verdicts, header
-names and values, request origins and counts, booleans and AADSTS codes, never an
-identifier, a token or a password.
+both tenants; the tool-call case also needs the MCP server at MCP_URL. Each test
+appends what it observed to OBSERVATIONS_DIR as one JSON line, in a `finally`,
+whatever the outcome: claim names, types and verdicts, header names and values,
+request origins and counts, booleans and AADSTS codes, tool names and refusal
+texts, never an identifier, a token or a password.
 """
 
 import asyncio
@@ -22,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import httpx
 import jwt
@@ -30,6 +32,7 @@ from azure.core.exceptions import ClientAuthenticationError
 from azure.identity import AzureCliCredential
 from azure.identity.aio import AzureCliCredential as AsyncAzureCliCredential
 from azure.keyvault.secrets import SecretClient
+from fastmcp.exceptions import ToolError
 from msgraph.graph_service_client import GraphServiceClient
 from personas import PERSONAS, VAULT_URL, secret_name
 from playwright.sync_api import Error as PlaywrightError
@@ -43,6 +46,7 @@ from dispute_casework.identity import (
     mcp_token_verifier,
     parse_token,
 )
+from dispute_casework.mcp_client import mcp_client
 
 pytestmark = [pytest.mark.live, pytest.mark.block_network(allowed_hosts=[".*"])]
 
@@ -527,6 +531,48 @@ def test_the_backend_exchanges_a_persona_token_for_an_mcp_token(
     finally:
         observe("obo", **record, **sign_in_record(outcome))
     assert record["roles_match"] and record["fastmcp_accepts"]
+
+
+def test_the_backend_calls_a_tool_with_the_exchanged_token(
+    signed_in_page: tuple[Page, list[Sent], list[str]],
+    identity: IdentitySettings,
+    vault: SecretClient,
+) -> None:
+    """E3 to the MCP server: its verifier accepts the exchanged token and its gate
+    reads the caller, so a case the caller cannot see is refused as no such case."""
+    page, _, tokens = signed_in_page
+    outcome = SignIn()
+    persona = "preparer-1"
+    record: dict[str, Any] = {"persona": persona}
+
+    async def call_tool(api_token: str, certificate: bytes) -> str:
+        async with mcp_client(
+            os.environ["MCP_URL"], api_token, identity, certificate
+        ) as client:
+            record["tools"] = sorted(tool.name for tool in await client.list_tools())
+            try:
+                await client.call_tool("account_activity", {"case_id": str(uuid4())})
+            except ToolError as refusal:
+                return str(refusal)
+            return "ran"
+
+    try:
+        popup_sign_in(page, persona, vault, tokens, outcome)
+        assert tokens, "no API token reached /me"
+        certificate = base64.b64decode(vault.get_secret("obo-certificate").value or "")
+        record["tool_result"] = run_coroutine(call_tool(tokens[-1], certificate))
+    except Exception as error:
+        outcome.error_type = type(error).__name__
+        raise
+    finally:
+        observe("mcp-tool-call", **record, **sign_in_record(outcome))
+    assert record["tools"] == [
+        "account_activity",
+        "citation_lookup",
+        "deadlines",
+        "post_action",
+    ]
+    assert record["tool_result"] == "no such case"
 
 
 def test_an_assertion_for_another_audience_is_refused(
