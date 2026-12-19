@@ -112,6 +112,13 @@ DISPUTE_OF_CASE = """
     SELECT dispute_id FROM app.cases WHERE case_id = %s AND dispute_id IS NOT NULL
 """
 
+# The bank posts a credit under its action's ID, and only for the dispute the action's
+# payload names (the ledger's insert policy).
+ACTIONS_OF_DISPUTE = """
+    SELECT action_id FROM app.actions
+    WHERE payload @> jsonb_build_object('dispute_id', %s::uuid)
+"""
+
 # Row security shows a tier only its labels and the active snapshot.
 PARAGRAPH_BY_ID = """
     SELECT paragraph_id, own_text AS text, section, source, legal_status, snapshot,
@@ -462,7 +469,6 @@ async def deadlines(
     case_id: UUID,
     written_confirmation_required: bool,
     existing_customer: bool,
-    provisionally_credited_on: PlainDate | None = None,
     investigation_completed_on: PlainDate | None = None,
     error_found_on: PlainDate | None = None,
 ) -> CaseDeadlines:
@@ -470,13 +476,18 @@ async def deadlines(
 
     written_confirmation_required: the bank asked for written confirmation of an oral
     notice. existing_customer: the customer held another account at the bank for 30
-    days, so the new-account periods do not apply. The three dates are given once
-    they are known.
+    days, so the new-account periods do not apply. The two dates are given once they
+    are known; the date of a provisional credit is the bank's.
     """
     dispute, account = await read_account(case_id)
     account_token = str(dispute.account_token)
     if account.kind == "credit_card":
         raise ToolError("Regulation E does not cover a credit card account")
+    async with principal_transaction(
+        get_context().lifespan_context["app"], caller()
+    ) as connection:
+        cursor = await connection.execute(ACTIONS_OF_DISPUTE, [dispute.token])
+        credit_actions = {row["action_id"] for row in await cursor.fetchall()}
     activity = await read_bank(
         ActivityList, "/v1/account_activity", financial_account_token=account_token
     )
@@ -490,6 +501,9 @@ async def deadlines(
     if disputed.merchant_country is None:
         raise ToolError("the bank holds no country for this transaction")
     deposits = [entry.date for entry in activity.data if entry.channel == "deposit"]
+    credited_on = next(
+        (entry.date for entry in activity.data if entry.token in credit_actions), None
+    )
     statement_sent_on = next(
         (
             statement.sent_on
@@ -509,7 +523,7 @@ async def deadlines(
             initiated_in_state=disputed.merchant_country in IN_STATE_COUNTRIES,
             pos_debit_card=disputed.channel == "card",
             written_confirmation_required=written_confirmation_required,
-            provisionally_credited_on=provisionally_credited_on,
+            provisionally_credited_on=credited_on,
             investigation_completed_on=investigation_completed_on,
             error_found_on=error_found_on,
         )
