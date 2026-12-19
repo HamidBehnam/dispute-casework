@@ -617,6 +617,8 @@ async def post_action(action_id: UUID) -> PostedOperation:
         )
         if response.status_code == 200:
             posted = ManagementOperation.model_validate_json(response.content)
+            if not posted.events:
+                raise OutcomeUnknown(OUTCOME_UNKNOWN)
             return PostedOperation(
                 token=posted.token,
                 amount=posted.settled_amount,
