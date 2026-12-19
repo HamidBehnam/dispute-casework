@@ -24,7 +24,6 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from grpc.aio import AioRpcError
 from psycopg import AsyncConnection
-from psycopg.errors import InsufficientPrivilege
 from psycopg.rows import DictRow
 from psycopg_pool import AsyncConnectionPool
 from pydantic import (
@@ -355,30 +354,31 @@ class CaseGate(Middleware):
 
         try:
             case = await read_case(pool, principal, query, key)
-            if case is None:
-                log("no such case")
-                raise ToolError("no such case")
-            action_id = UUID(str(key)) if argument == "action_id" else None
-            record = partial(
-                record_event,
-                pool,
-                principal,
-                uuid4(),
-                operation,
-                case.case_id,
-                action_id,
+            allowed = case is not None and await authorize(
+                resources["cerbos"], principal, operation, case
             )
-            if not await authorize(resources["cerbos"], principal, operation, case):
-                try:
-                    await record("denied")
-                except InsufficientPrivilege:
-                    # A case seen only as a restricted viewer admits no event.
-                    log("denied")
-                raise ToolError("not allowed")
-            await record("allowed")
         except AioRpcError, psycopg.Error:
             log("unanswered")
             raise ToolError("authorization is unavailable") from None
+        if case is None:
+            log("no such case")
+            raise ToolError("no such case")
+
+        decision = "allowed" if allowed else "denied"
+        action_id = UUID(str(key)) if argument == "action_id" else None
+        record = partial(
+            record_event, pool, principal, uuid4(), operation, case.case_id, action_id
+        )
+        try:
+            await record(decision)
+        except psycopg.Error:
+            # A case seen only as a restricted viewer admits no event. A denial
+            # stands without its event; an allowed call does not run without one.
+            log(decision)
+            if allowed:
+                raise ToolError("authorization is unavailable") from None
+        if not allowed:
+            raise ToolError("not allowed")
 
         async def record_or_log(outcome: str) -> None:
             try:
