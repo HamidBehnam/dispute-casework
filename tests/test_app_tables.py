@@ -471,6 +471,36 @@ def test_an_audit_event_without_its_call_is_refused(
         )
 
 
+def test_an_audit_event_without_an_action_is_accepted(
+    database: DatabaseSettings,
+) -> None:
+    with acting_as(database, PREPARER, "preparer") as connection:
+        connection.execute(AUDIT_EVENT, (OWN_CASE, PREPARER))
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        pytest.param(uuid.UUID(int=299), id="no-such-action"),
+        pytest.param(WAITING_ACTION, id="own-action-of-another-case"),
+        pytest.param(OTHER_ACTION, id="unseen-action-of-another-case"),
+    ],
+)
+def test_an_audit_event_naming_an_action_outside_its_case_is_refused(
+    database: DatabaseSettings, action: uuid.UUID
+) -> None:
+    with (
+        acting_as(database, PREPARER, "preparer") as connection,
+        pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level"),
+    ):
+        connection.execute(
+            "INSERT INTO app.audit_events (case_id, actor_oid, call_id, operation,"
+            " outcome, action_id) VALUES (%s, %s, gen_random_uuid(),"
+            " 'call:post_action', 'allowed', %s)",
+            (OWN_CASE, PREPARER, action),
+        )
+
+
 def test_an_audit_event_with_another_outcome_is_refused(
     database: DatabaseSettings,
 ) -> None:

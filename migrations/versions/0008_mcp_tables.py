@@ -53,6 +53,14 @@ def upgrade(
         "GRANT INSERT (call_id, operation, outcome, action_id)"
         " ON app.audit_events TO app_rw"
     )
+    # Restrictive, so it holds beside audit_events_insert rather than widening
+    # it; the subquery reads app.actions under the writer's row security.
+    op.execute(
+        "CREATE POLICY audit_events_action ON app.audit_events AS RESTRICTIVE"
+        " FOR INSERT TO app_rw WITH CHECK (action_id IS NULL OR EXISTS ("
+        "SELECT 1 FROM app.actions a WHERE a.action_id = audit_events.action_id"
+        " AND a.case_id = audit_events.case_id))"
+    )
 
     # Read by every tool call and changed only by the administrators group, so
     # it carries no row security.
