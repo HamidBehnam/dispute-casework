@@ -2108,6 +2108,22 @@ def test_an_approved_cent_is_posted(
 
 
 @pytest.mark.usefixtures("server")
+def test_the_largest_bigint_amount_is_posted(
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+    superuser: DatabaseSettings,
+) -> None:
+    action_id = approved(ATM_CREDIT | {"amount": 2**63 - 1})
+    posted = structured(base_url, approver, "post_action", action_id=action_id)
+    assert posted["amount"] == 2**63 - 1
+    assert ledger(superuser) == [
+        (action_id, ATM["account_id"], ATM["dispute_id"], 2**63 - 1)
+    ]
+
+
+@pytest.mark.usefixtures("server")
 def test_the_answer_is_the_banks_entry(
     base_url: str, approver: str, approved: Callable[..., str], bank: Bank
 ) -> None:
@@ -2236,9 +2252,18 @@ def committed_then_silent(bank: ASGIApp) -> ASGIApp:
         None,
         Response(status_code=500),
         Response(status_code=307, headers={"Location": "/"}),
+        JSONResponse({"detail": "one provisional credit per dispute"}, 201),
         JSONResponse({"token": ATM["dispute_id"]}),
+        Response("not json", status_code=400),
     ],
-    ids=["time-out-after-the-commit", "500", "another-status", "another-model"],
+    ids=[
+        "time-out-after-the-commit",
+        "500",
+        "another-status",
+        "another-status-with-a-text",
+        "another-model",
+        "400-unreadable",
+    ],
 )
 def test_a_lost_answer_is_answered_by_the_next_call(
     answer: ASGIApp | None,
@@ -2254,7 +2279,9 @@ def test_a_lost_answer_is_answered_by_the_next_call(
     bank.answers[POST_PATH] = answer or committed_then_silent(bank.app)
     monkeypatch.setattr(mcp_server, "BANK_TIMEOUT_SECONDS", 0.5)
     with serving(listener):
-        lost = refusal(base_url, approver, "post_action", action_id=action_id)
+        lost = refusal(
+            base_url, approver, "post_action", timeout=2, action_id=action_id
+        )
         assert lost == UNKNOWN
         deadline = time.monotonic() + 5
         while answer is None and not ledger(superuser):
@@ -2337,7 +2364,9 @@ def test_the_banks_own_refusals_are_named(
         ATM_CREDIT | {"amount": 2**63},
         ATM_CREDIT | {"memo": "extra"},
         {key: value for key, value in ATM_CREDIT.items() if key != "account_id"},
+        # UUIDs are ordered: one dispute sorts above the case's, one below.
         ATM_CREDIT | {"dispute_id": DISPUTES["billing_error"]["dispute_id"]},
+        ATM_CREDIT | {"dispute_id": DISPUTES["pos_debit"]["dispute_id"]},
     ],
     ids=[
         "another-kind",
@@ -2347,6 +2376,7 @@ def test_the_banks_own_refusals_are_named(
         "extra-key",
         "no-account",
         "another-dispute",
+        "a-dispute-sorting-below",
     ],
 )
 def test_an_unfit_payload_is_not_posted(
