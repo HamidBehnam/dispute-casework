@@ -332,7 +332,7 @@ def reloaded(
 def test_revision_0009_empties_the_chunks_and_leaves_no_snapshot_active(
     superuser: DatabaseSettings,
 ) -> None:
-    """Run on the loaded corpus with own_text dropped, in a transaction rolled back."""
+    """Run on the loaded corpus without own_text and the paragraph key, rolled back."""
     scripts = ScriptDirectory.from_config(
         Config(toml_file=REPOSITORY / "pyproject.toml")
     )
@@ -349,6 +349,9 @@ def test_revision_0009_empties_the_chunks_and_leaves_no_snapshot_active(
         try:
             connection.exec_driver_sql("SET LOCAL lock_timeout = '10s'")
             connection.exec_driver_sql("ALTER TABLE corpus.chunks DROP COLUMN own_text")
+            connection.exec_driver_sql(
+                "ALTER TABLE corpus.chunks DROP CONSTRAINT chunks_snapshot_paragraph"
+            )
             (chunks, active) = connection.exec_driver_sql(counts).one()
             assert chunks > 0 and active == 1
             with Operations.context(MigrationContext.configure(connection)):
