@@ -1553,8 +1553,9 @@ def test_the_territories_count_as_states(
         ("2026-05-01", date(2026, 6, 1)),
         ("2026-05-31", date(2026, 6, 1)),
         ("2025-12-31", None),
+        ("2027-01-04", None),
     ],
-    ids=["first-day", "last-day", "in-no-period"],
+    ids=["first-day", "last-day", "in-no-period", "after-the-last-statement"],
 )
 def test_the_statement_is_the_one_whose_period_holds_the_transaction(
     posted_on: str,
@@ -1742,6 +1743,33 @@ def test_a_credit_for_another_dispute_of_the_account_is_not_taken(
     credited(another_atm_dispute, date(2026, 5, 26))
     limits(base_url, token, "atm")
     assert computed_from[0]["provisionally_credited_on"] is None
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("channel", "pos_debit_card"),
+    [("card", True), ("atm", False), ("ach", False), ("deposit", False)],
+)
+def test_only_a_card_entry_is_a_point_of_sale_debit_card_transfer(
+    channel: str,
+    pos_debit_card: bool,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    computed_from: list[dict[str, Any]],
+) -> None:
+    bank.answers["/v1/account_activity"] = activity_with(channel=channel)
+    limits(base_url, token, "atm")
+    assert computed_from[0]["pos_debit_card"] is pos_debit_card
+
+
+def test_the_lifespans_bank_client_has_a_ten_second_limit(base_url: str) -> None:
+    async def bank_timeout() -> httpx.Timeout:
+        async with mcp_server.lifespan(FastMCP("timeout")) as resources:
+            bank: httpx.AsyncClient = resources["bank"]
+            return bank.timeout
+
+    assert asyncio.run(bank_timeout()) == httpx.Timeout(10)
 
 
 @pytest.mark.usefixtures("server")
