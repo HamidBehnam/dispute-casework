@@ -2141,6 +2141,59 @@ def test_the_answer_is_the_banks_entry(
     }
 
 
+def bank_entry(*effective_dates: date) -> mockbank.ManagementOperation:
+    """A bank entry for the ATM credit with one event on each date."""
+    posted_at = datetime(2026, 6, 1, 14, tzinfo=UTC)
+    return mockbank.ManagementOperation(
+        token=uuid.uuid4(),
+        financial_account_token=ATM["account_id"],
+        settled_amount=ATM["amount"],
+        events=[
+            mockbank.ManagementOperationEvent(
+                token=uuid.uuid4(),
+                type="PROVISIONAL_CREDIT",
+                amount=ATM["amount"],
+                effective_date=effective_date,
+                created=posted_at,
+            )
+            for effective_date in effective_dates
+        ],
+        external_resource=mockbank.ExternalResource(
+            external_resource_token=ATM["dispute_id"]
+        ),
+        created=posted_at,
+        updated=posted_at,
+    )
+
+
+@pytest.mark.usefixtures("server")
+def test_an_answer_without_an_event_is_unknown(
+    base_url: str,
+    approver: str,
+    approved: Callable[..., str],
+    bank: Bank,
+    superuser: DatabaseSettings,
+) -> None:
+    bank.answers[POST_PATH] = JSONResponse(bank_entry().model_dump(mode="json"))
+    action_id = approved()
+    assert refusal(base_url, approver, "post_action", action_id=action_id) == UNKNOWN
+    assert [outcome for *_, outcome in post_events(superuser)] == [
+        "allowed",
+        "unknown",
+    ]
+
+
+@pytest.mark.usefixtures("server")
+def test_the_answer_is_dated_by_the_first_event(
+    base_url: str, approver: str, approved: Callable[..., str], bank: Bank
+) -> None:
+    entry = bank_entry(date(2026, 6, 1), date(2026, 6, 2))
+    bank.answers[POST_PATH] = JSONResponse(entry.model_dump(mode="json"))
+    action_id = approved()
+    posted = structured(base_url, approver, "post_action", action_id=action_id)
+    assert posted["effective_date"] == "2026-06-01"
+
+
 @pytest.mark.usefixtures("server")
 def test_a_repeated_post_answers_the_first_entry(
     base_url: str,
