@@ -1754,6 +1754,20 @@ def test_a_transaction_without_a_country_is_refused(
 
 
 @pytest.mark.usefixtures("server")
+def test_activity_without_the_disputed_transaction_is_unavailable(
+    base_url: str, token: str, bank: Bank
+) -> None:
+    listed = [
+        entry(transaction)
+        for transaction in SEED["transactions"]
+        if transaction["account_id"] == ATM["account_id"]
+        and transaction["transaction_id"] != ATM["transaction_id"]
+    ]
+    bank.answers["/v1/account_activity"] = JSONResponse({"data": listed})
+    assert limits_refusal(base_url, token, "atm") == "the bank is unavailable"
+
+
+@pytest.mark.usefixtures("server")
 def test_a_plain_date_reaches_the_deadline_rule(
     base_url: str, token: str, bank: Bank, computed_from: list[dict[str, Any]]
 ) -> None:

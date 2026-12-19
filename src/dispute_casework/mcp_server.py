@@ -501,8 +501,11 @@ async def deadlines(
     )
 
     disputed = next(
-        entry for entry in activity.data if entry.token == dispute.transaction.token
+        (entry for entry in activity.data if entry.token == dispute.transaction.token),
+        None,
     )
+    if disputed is None:
+        raise ToolError(BANK_UNAVAILABLE)
     if disputed.merchant_country is None:
         raise ToolError("the bank holds no country for this transaction")
     deposits = [
