@@ -38,9 +38,8 @@ CHECKPOINTER_CONNECTION: dict[str, Any] = {
     "row_factory": dict_row,
 }
 CHECKPOINTER_POOL_SIZE = 4
-BANK_POOL_SIZE = 2
-MCP_APP_POOL_SIZE = 2
-MCP_TIER_POOL_SIZE = 1
+# The bank's pool, then the MCP server's: one for the case tables and one per tier.
+ROLE_POOL_SIZES = {"bank_rw": 2, "app_rw": 2, "tier_public": 1, "tier_full": 1}
 # corpus.load holds its lock session and a one-connection engine as the same login.
 CORPUS_LOAD_CONNECTIONS = 2
 
@@ -170,9 +169,10 @@ def checkpointer_pool(
 
 
 def role_pool(
-    settings: DatabaseSettings, role: str, size: int
+    settings: DatabaseSettings, role: str
 ) -> AsyncConnectionPool[AsyncConnection[DictRow]]:
-    """Autocommit connections bound to one role; the caller opens its transactions."""
+    """Autocommit connections bound to one role, as many as the budget counts for it;
+    the caller opens its transactions."""
     check_pool_budget()
     connection_class, keywords = async_connection(settings)
     return AsyncConnectionPool(
@@ -182,7 +182,7 @@ def role_pool(
         | {"autocommit": True, "row_factory": dict_row, "options": f"-c role={role}"},
         reset=reset_role,
         min_size=1,
-        max_size=size,
+        max_size=ROLE_POOL_SIZES[role],
         open=False,
     )
 
@@ -193,9 +193,7 @@ def check_pool_budget() -> None:
     pooled = (
         len(TIERS) * (TIER_POOL_SIZE + TIER_MAX_OVERFLOW)
         + CHECKPOINTER_POOL_SIZE
-        + BANK_POOL_SIZE
-        + MCP_APP_POOL_SIZE
-        + len(TIERS) * MCP_TIER_POOL_SIZE
+        + sum(ROLE_POOL_SIZES.values())
         + CORPUS_LOAD_CONNECTIONS
     )
     if pooled > CONNECTION_LIMIT:

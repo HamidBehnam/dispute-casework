@@ -44,12 +44,7 @@ from dispute_casework.authz import (
     pdp_client,
     tier_for,
 )
-from dispute_casework.database import (
-    MCP_APP_POOL_SIZE,
-    MCP_TIER_POOL_SIZE,
-    DatabaseSettings,
-    role_pool,
-)
+from dispute_casework.database import DatabaseSettings, role_pool
 from dispute_casework.deadlines import Deadline, compute_deadlines
 from dispute_casework.identity import (
     REQUIRED_SCOPE,
@@ -252,9 +247,9 @@ async def lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     settings, bank_settings = DatabaseSettings(), McpSettings()
     async with (
         pdp_client(PDP_ADDRESS) as cerbos,
-        role_pool(settings, "app_rw", MCP_APP_POOL_SIZE) as app,
-        role_pool(settings, "tier_public", MCP_TIER_POOL_SIZE) as tier_public,
-        role_pool(settings, "tier_full", MCP_TIER_POOL_SIZE) as tier_full,
+        role_pool(settings, "app_rw") as app,
+        role_pool(settings, "tier_public") as tier_public,
+        role_pool(settings, "tier_full") as tier_full,
         httpx.AsyncClient(
             base_url=str(bank_settings.bank_url),
             headers={"Authorization": bank_settings.bank_api_key.get_secret_value()},
