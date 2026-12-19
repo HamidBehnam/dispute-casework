@@ -1,11 +1,10 @@
-"""The same token fixtures through parse_token (PyJWT) and FastMCP's JWTVerifier.
+"""The same token fixtures through parse_token and mcp_token_verifier, each checking
+the fixture's audience.
 
-FastMCP 4.2.9's JWTVerifier never reads iat and checks exp and nbf only when they
-are present (fastmcp/server/auth/providers/jwt.py, load_access_token), so it
-accepts a token without one of them, or with iat in the future, which parse_token
-refuses. Its tolerance is 0 s on exp and 30 s on nbf, against parse_token's 300 s,
-so a token inside that band is accepted by parse_token only. The expected verdicts
-below record that; a change in either verifier fails the test.
+The MCP verifier accepts a token without exp, nbf or iat, with iat in the future, or
+with its scope in a `scope` claim in place of `scp`; parse_token refuses each. The MCP
+verifier refuses a token 5 s past exp and accepts one 5 s before it, and accepts nbf
+25 s ahead and refuses it 35 s ahead; parse_token accepts all four.
 """
 
 import asyncio
@@ -22,19 +21,20 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from fastmcp.server.auth.providers.jwt import JWTVerifier
 from pydantic import ValidationError
 
+from dispute_casework import identity as identity_module
 from dispute_casework.identity import (
     REQUIRED_SCOPE,
     IdentitySettings,
     issuer,
+    mcp_token_verifier,
     parse_token,
 )
 
 ACCEPT, REJECT = "accept", "reject"
 
-# fixture: (parse_token, FastMCP)
+# fixture: (parse_token, mcp_token_verifier)
 EXPECTED = {
     "valid": (ACCEPT, ACCEPT),
     "no-roles": (ACCEPT, ACCEPT),
@@ -46,10 +46,15 @@ EXPECTED = {
     "nbf-in-the-future": (REJECT, REJECT),
     "nbf-inside-the-leeway": (ACCEPT, REJECT),
     "nbf-beyond-the-leeway": (REJECT, REJECT),
+    "exp-5-s-ago": (ACCEPT, REJECT),
+    "exp-in-5-s": (ACCEPT, ACCEPT),
+    "nbf-in-25-s": (ACCEPT, ACCEPT),
+    "nbf-in-35-s": (ACCEPT, REJECT),
     "no-exp": (REJECT, ACCEPT),
     "no-nbf": (REJECT, ACCEPT),
     "no-iat": (REJECT, ACCEPT),
     "iat-in-the-future": (REJECT, ACCEPT),
+    "scope-in-place-of-scp": (REJECT, ACCEPT),
     "wrong-aud": (REJECT, REJECT),
     "wrong-iss": (REJECT, REJECT),
     "v1-issuer": (REJECT, REJECT),
@@ -95,10 +100,15 @@ def mint(
         "nbf-in-the-future": {"nbf": now + 3600},
         "nbf-inside-the-leeway": {"nbf": now + 290},
         "nbf-beyond-the-leeway": {"nbf": now + 310},
+        "exp-5-s-ago": {"iat": now - 3605, "nbf": now - 3605, "exp": now - 5},
+        "exp-in-5-s": {"exp": now + 5},
+        "nbf-in-25-s": {"nbf": now + 25},
+        "nbf-in-35-s": {"nbf": now + 35},
         "no-exp": {"exp": None},
         "no-nbf": {"nbf": None},
         "no-iat": {"iat": None},
         "iat-in-the-future": {"iat": now + 3600},
+        "scope-in-place-of-scp": {"scp": None, "scope": REQUIRED_SCOPE},
         "wrong-aud": {"aud": str(uuid.uuid4())},
         "wrong-iss": {"iss": issuer(str(uuid.uuid4()))},
         "v1-issuer": {"iss": f"https://sts.windows.net/{identity.identity_tenant_id}/"},
@@ -137,6 +147,7 @@ def test_parse_token_and_fastmcp_verdicts_match_the_expected_table(
     claims: Callable[..., dict[str, Any]],
     sign: Callable[[dict[str, Any]], str],
     signing_key: rsa.RSAPrivateKey,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client_id = {"api": identity.api_client_id, "mcp": identity.mcp_client_id}[audience]
     token = mint(fixture, client_id, identity, claims, sign, signing_key)
@@ -152,12 +163,9 @@ def test_parse_token_and_fastmcp_verdicts_match_the_expected_table(
     except jwt.PyJWTError, ValidationError:
         pyjwt_verdict = REJECT
 
-    verifier = JWTVerifier(
-        jwks_uri=jwks_url,
-        issuer=issuer(identity.identity_tenant_id),
-        audience=client_id,
-        algorithm="RS256",
-        required_scopes=[REQUIRED_SCOPE],
+    monkeypatch.setattr(identity_module, "jwks_uri", lambda tenant_id: jwks_url)
+    verifier = mcp_token_verifier(
+        identity.model_copy(update={"mcp_client_id": client_id})
     )
     accepted = asyncio.run(verifier.verify_token(token)) is not None
     fastmcp_verdict = ACCEPT if accepted else REJECT
