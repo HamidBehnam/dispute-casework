@@ -27,6 +27,7 @@ from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
+from test_policy import logged_output
 
 from dispute_casework import bank_seed, mcp_server, mockbank
 from dispute_casework import identity as identity_module
@@ -520,6 +521,32 @@ def test_claims_that_make_no_principal_are_refused(
     assert logged(caplog) == [(None, OPERATION, CASE, "no valid principal")]
 
 
+def test_a_call_without_an_access_token_names_no_principal(
+    base_url: str,
+    add_tool: AddTool,
+    asked: list[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """In process no token verifier runs, so the gate itself refuses the call."""
+    server = create_app().state.fastmcp_server
+    ran = []
+
+    def probe(case_id: str) -> None:
+        ran.append(case_id)
+
+    add_tool(server, probe)
+
+    async def request() -> None:
+        async with Client(server) as client:
+            await client.call_tool(TOOL, {"case_id": CASE})
+
+    with pytest.raises(ToolError) as refused:
+        asyncio.run(request())
+    assert str(refused.value) == "the token names no valid principal"
+    assert asked == ran == []
+    assert logged(caplog) == [(None, OPERATION, CASE, "no valid principal")]
+
+
 @pytest.mark.parametrize(
     "tool", ["account_activity", "deadlines", "citation_lookup", "post_action"]
 )
@@ -974,6 +1001,28 @@ def test_a_viewers_denial_is_logged(
     assert refusal(base_url, viewer, TOOL, case_id=CASE) == "not allowed"
     assert logged(caplog) == [(PREPARER, OPERATION, CASE, "denied")]
     assert events(superuser) == []
+
+
+def test_a_denied_call_is_in_the_pdps_decision_log(
+    base_url: str,
+    token_for: Token,
+    bodies_run: list[str],
+    superuser: DatabaseSettings,
+) -> None:
+    case_id = str(uuid.uuid4())
+    with connect(superuser) as connection:
+        connection.execute(
+            "INSERT INTO app.cases (case_id, preparer_oid, status)"
+            " VALUES (%s, %s, 'in_review')",
+            [case_id, OTHER],
+        )
+    viewer = token_for(PREPARER, "restricted_viewer")
+    assert refusal(base_url, viewer, TOOL, case_id=case_id) == "not allowed"
+
+    output = logged_output(
+        lambda record: record["checkResources"]["outputs"][0]["resourceId"] == case_id
+    )
+    assert output["actions"][OPERATION]["effect"] == "EFFECT_DENY"
 
 
 def test_a_denial_whose_event_fails_is_still_a_denial(
