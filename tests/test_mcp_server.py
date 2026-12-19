@@ -1074,6 +1074,28 @@ def test_the_tool_schemas(base_url: str, token: str) -> None:
     }
 
     limits = listed["deadlines"]
+    described = {
+        name: " ".join(schema.pop("description").split())
+        for name, schema in limits.input_schema["properties"].items()
+    }
+    assert described == {
+        "case_id": "The case whose dispute the limits are for.",
+        "written_confirmation_required": "The bank asked the consumer for written"
+        " confirmation of an oral notice of error.",
+        "existing_customer": "Each customer on the account has had, within 30"
+        " calendar days before the account was established, another account at the"
+        " depositary bank for at least 30 calendar days (12 CFR 229.13(a)(2), the"
+        " Regulation CC definition comment 1005.7(b)(10)-2 names), so the account is"
+        " not a new account and the new-account periods do not apply.",
+        "investigation_completed_on": "The day the investigation was completed,"
+        " once it is known.",
+        "error_found_on": "The day the bank determined that an error occurred, once"
+        " it is known.",
+    }
+    assert limits.description == (
+        "The Regulation E time limits for the case's dispute, each with its"
+        " paragraph.\n\nThe date of a provisional credit is the bank's."
+    )
     later_date = {
         "anyOf": [{"type": "string", "format": "date"}, {"type": "null"}],
         "default": None,

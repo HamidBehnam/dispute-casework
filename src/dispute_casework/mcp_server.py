@@ -479,10 +479,21 @@ async def deadlines(
 ) -> CaseDeadlines:
     """The Regulation E time limits for the case's dispute, each with its paragraph.
 
-    written_confirmation_required: the bank asked for written confirmation of an oral
-    notice. existing_customer: the customer held another account at the bank for 30
-    days, so the new-account periods do not apply. The two dates are given once they
-    are known; the date of a provisional credit is the bank's.
+    The date of a provisional credit is the bank's.
+
+    Args:
+        case_id: The case whose dispute the limits are for.
+        written_confirmation_required: The bank asked the consumer for written
+            confirmation of an oral notice of error.
+        existing_customer: Each customer on the account has had, within 30 calendar
+            days before the account was established, another account at the
+            depositary bank for at least 30 calendar days (12 CFR 229.13(a)(2), the
+            Regulation CC definition comment 1005.7(b)(10)-2 names), so the account
+            is not a new account and the new-account periods do not apply.
+        investigation_completed_on: The day the investigation was completed, once
+            it is known.
+        error_found_on: The day the bank determined that an error occurred, once it
+            is known.
     """
     dispute, account = await read_account(case_id)
     account_token = str(dispute.account_token)
