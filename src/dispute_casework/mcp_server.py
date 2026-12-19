@@ -360,6 +360,9 @@ class CaseGate(Middleware):
         except AioRpcError, psycopg.Error:
             log("unanswered")
             raise ToolError("authorization is unavailable") from None
+        except asyncio.CancelledError:
+            log("cancelled")
+            raise
         if case is None:
             log("no such case")
             raise ToolError("no such case")
@@ -377,6 +380,9 @@ class CaseGate(Middleware):
             log(decision)
             if allowed:
                 raise ToolError("authorization is unavailable") from None
+        except asyncio.CancelledError:
+            log("cancelled")
+            raise
         if not allowed:
             raise ToolError("not allowed")
 

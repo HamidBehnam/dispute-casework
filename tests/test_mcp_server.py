@@ -897,6 +897,58 @@ def test_a_cancelled_call_is_logged(
     assert events(superuser) == [(CASE, PREPARER, OPERATION, "allowed")]
 
 
+def test_a_call_cancelled_while_the_pdp_is_silent_is_logged(
+    listener: socket.socket,
+    base_url: str,
+    token: str,
+    add_tool: AddTool,
+    monkeypatch: pytest.MonkeyPatch,
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The client gives up after 1 s, well inside the engine's own time-out, so
+    only the cancellation can end the question."""
+    ran = []
+
+    def probe(case_id: str) -> None:
+        ran.append(case_id)
+
+    with socket.create_server(("127.0.0.1", 0)) as pdp:
+        monkeypatch.setattr(
+            mcp_server, "PDP_ADDRESS", f"127.0.0.1:{pdp.getsockname()[1]}"
+        )
+        with serving(listener) as server:
+            add_tool(server, probe)
+            with pytest.raises(McpError):
+                call(base_url, token, TOOL, timeout=1, case_id=CASE)
+            deadline = time.monotonic() + 2
+            while not logged(caplog) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert logged(caplog) == [(PREPARER, OPERATION, CASE, "cancelled")]
+    assert ran == []
+    assert events(superuser) == []
+
+
+def test_a_call_cancelled_while_its_event_waits_is_logged(
+    base_url: str,
+    token: str,
+    bodies_run: list[str],
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The test's own transaction locks the audit table, so the first event waits."""
+    with connect(superuser) as connection:
+        connection.execute("LOCK TABLE app.audit_events IN ACCESS EXCLUSIVE MODE")
+        with pytest.raises(McpError):
+            call(base_url, token, TOOL, timeout=1, case_id=CASE)
+        deadline = time.monotonic() + 2
+        while not logged(caplog) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert logged(caplog) == [(PREPARER, OPERATION, CASE, "cancelled")]
+    assert bodies_run == []
+    assert events(superuser) == []
+
+
 def test_a_denial_is_recorded(
     base_url: str,
     token_for: Token,
