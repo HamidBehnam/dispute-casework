@@ -136,6 +136,11 @@ OUTCOME_UNKNOWN = "the outcome is unknown; call again with the same action"
 # 1005.2(l) counts the territories and possessions of the United States as states.
 IN_STATE_COUNTRIES = {"USA", "PRI", "GUM", "VIR", "ASM", "MNP", "UMI"}
 
+# A deposit puts funds into the account at a branch, at an ATM (1005.9(b)(1)(iv),
+# comment 11(a)-1) or by direct deposit (1005.3(b)(1)(iii)). A card credit refunds a
+# purchase, and an entry below zero takes funds out.
+DEPOSIT_CHANNELS = {"deposit", "atm", "ach"}
+
 # A strict date alone also takes a Unix time, and fromisoformat alone a week date, so
 # the form is checked first. Of two BeforeValidators the last one listed runs first.
 ISO_DATE = TypeAdapter(Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")])
@@ -500,7 +505,11 @@ async def deadlines(
     )
     if disputed.merchant_country is None:
         raise ToolError("the bank holds no country for this transaction")
-    deposits = [entry.date for entry in activity.data if entry.channel == "deposit"]
+    deposits = [
+        entry.date
+        for entry in activity.data
+        if entry.channel in DEPOSIT_CHANNELS and entry.amount > 0
+    ]
     credited_on = next(
         (entry.date for entry in activity.data if entry.token in credit_actions), None
     )

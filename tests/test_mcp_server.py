@@ -1574,6 +1574,62 @@ def test_the_first_deposit_is_the_earliest(
     assert computed_from[0]["first_deposit_on"] == date(2026, 1, 5)
 
 
+NEW_ACCOUNT = DISPUTES["new_account"]
+
+
+@pytest.mark.usefixtures("server")
+@pytest.mark.parametrize(
+    ("added", "first_deposit_on", "new_account"),
+    [
+        ({"channel": "atm", "amount": 50000}, date(2026, 9, 1), True),
+        ({"channel": "ach", "amount": 50000}, date(2026, 9, 1), True),
+        ({"channel": "card", "amount": 500}, date(2026, 10, 20), False),
+        (None, date(2026, 10, 20), False),
+    ],
+    ids=["atm-credit", "ach-credit", "card-credit", "debits-only"],
+)
+def test_the_first_deposit_is_the_first_credit_on_a_deposit_channel(
+    added: dict[str, Any] | None,
+    first_deposit_on: date,
+    new_account: bool,
+    base_url: str,
+    token: str,
+    bank: Bank,
+    computed_from: list[dict[str, Any]],
+) -> None:
+    """The new account's branch deposit is moved after its disputed ATM withdrawal of
+    2026-09-15, so only an earlier credit opens the new-account periods."""
+    listed = [
+        entry(transaction | {"posted_on": "2026-10-20"})
+        if transaction["channel"] == "deposit"
+        else entry(transaction)
+        for transaction in SEED["transactions"]
+        if transaction["account_id"] == NEW_ACCOUNT["account_id"]
+    ]
+    if added is not None:
+        listed.append(
+            {
+                "token": str(uuid.uuid4()),
+                "date": "2026-09-01",
+                "descriptor": added["channel"].upper(),
+                "merchant_country": "USA",
+                **added,
+            }
+        )
+    bank.answers["/v1/account_activity"] = JSONResponse({"data": listed})
+
+    result = limits(base_url, token, "new_account")
+
+    assert computed_from[0]["first_deposit_on"] == first_deposit_on
+    paragraphs = {row["duty"]: row["paragraph_id"] for row in result["deadlines"]}
+    assert paragraphs["determine_error"] == (
+        "1005.11(c)(3)(i)" if new_account else "1005.11(c)(1)"
+    )
+    assert paragraphs["complete_investigation"] == (
+        "1005.11(c)(3)(ii)" if new_account else "1005.11(c)(2)"
+    )
+
+
 @pytest.fixture
 def another_atm_dispute(
     bank_records: None, superuser: DatabaseSettings
