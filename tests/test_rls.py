@@ -355,9 +355,9 @@ def test_the_access_label_key_is_enforced_without_a_grant_on_the_labels(
         "INSERT INTO corpus.chunks (chunk_id, content, embedding, content_tsv,"
         " paragraph_id, part, section, source, legal_status, snapshot,"
         " access_label, corpus_snapshot, own_text) VALUES (gen_random_uuid(),"
-        " 'probe', %s, to_tsvector('pg_catalog.english', 'probe'), 'probe',"
-        " 'fixture', 'fixture', 'regulation', 'binding', '2026-01-01', %s,"
-        " 'label-probe', 'probe')"
+        " 'probe', %s, to_tsvector('pg_catalog.english', 'probe'),"
+        " gen_random_uuid()::text, 'fixture', 'fixture', 'regulation', 'binding',"
+        " '2026-01-01', %s, 'label-probe', 'probe')"
     )
     with loader_grant(), connect(database, options=f"-c role={LOADER}") as loader:
         loader.execute(
@@ -375,7 +375,8 @@ PROBE_CHUNK = (
     " paragraph_id, part, section, source, legal_status, snapshot, access_label,"
     " corpus_snapshot, procedure_id, procedure_version, own_text) VALUES"
     " (gen_random_uuid(), 'probe', %(embedding)s,"
-    " to_tsvector('pg_catalog.english', 'probe'), 'probe', 'fixture', 'fixture',"
+    " to_tsvector('pg_catalog.english', 'probe'), gen_random_uuid()::text,"
+    " 'fixture', 'fixture',"
     " 'procedure', 'no_legal_force', '2026-01-01', %(access_label)s, %(snapshot)s,"
     " %(procedure_id)s, %(procedure_version)s, %(own_text)s)"
 )
@@ -520,3 +521,26 @@ def test_a_chunk_without_its_own_text_is_refused(
         with pytest.raises(psycopg.errors.NotNullViolation, match="own_text"):
             loader.execute(PROBE_CHUNK, values | {"own_text": None})
         loader.rollback()
+
+
+def test_a_second_chunk_of_one_paragraph_in_a_snapshot_is_refused(
+    rows: dict[str, set[str]],
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    columns = (
+        "content, embedding, content_tsv, paragraph_id, part, section, source,"
+        " legal_status, snapshot, access_label, corpus_snapshot, procedure_id,"
+        " procedure_version, own_text"
+    )
+    with (
+        loader_grant(),
+        connect(database, options=f"-c role={LOADER}") as loader,
+        pytest.raises(
+            psycopg.errors.UniqueViolation, match="chunks_snapshot_paragraph"
+        ),
+    ):
+        loader.execute(
+            f"INSERT INTO corpus.chunks (chunk_id, {columns})"
+            f" SELECT gen_random_uuid(), {columns} FROM corpus.chunks LIMIT 1"
+        )

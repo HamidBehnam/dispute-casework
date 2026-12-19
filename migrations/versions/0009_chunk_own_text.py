@@ -29,6 +29,13 @@ def upgrade(
     # the same snapshot ID, so no snapshot stays active until it activates one.
     op.execute("TRUNCATE corpus.chunks")
     op.execute("UPDATE corpus.corpus_snapshots SET active = false")
+    # A citation names its text by these two.
+    op.create_unique_constraint(
+        "chunks_snapshot_paragraph",
+        "chunks",
+        ["corpus_snapshot", "paragraph_id"],
+        schema="corpus",
+    )
     op.add_column(
         "chunks", sa.Column("own_text", sa.Text, nullable=False), schema="corpus"
     )
