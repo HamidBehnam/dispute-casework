@@ -104,6 +104,7 @@ LATER_DATES = (
     "investigation_completed_on",
     "error_found_on",
 )
+CALLERS_DATES = LATER_DATES[1:]
 ATM_PATH = f"/v2/disputes/{ATM['dispute_id']}"
 ATM_DISPUTE = {
     "token": ATM["dispute_id"],
@@ -1087,7 +1088,6 @@ def test_the_tool_schemas(base_url: str, token: str) -> None:
         "case_id": {"type": "string", "format": "uuid"},
         "written_confirmation_required": {"type": "boolean"},
         "existing_customer": {"type": "boolean"},
-        "provisionally_credited_on": later_date,
         "investigation_completed_on": later_date,
         "error_found_on": later_date,
     }
@@ -1574,6 +1574,98 @@ def test_the_first_deposit_is_the_earliest(
     assert computed_from[0]["first_deposit_on"] == date(2026, 1, 5)
 
 
+@pytest.fixture
+def another_atm_dispute(
+    bank_records: None, superuser: DatabaseSettings
+) -> Iterator[str]:
+    """A second dispute on ATM's account, of another of its transactions."""
+    dispute_id = str(uuid.uuid4())
+    transaction_id = next(
+        transaction["transaction_id"]
+        for transaction in SEED["transactions"]
+        if transaction["account_id"] == ATM["account_id"]
+        and transaction["transaction_id"] != ATM["transaction_id"]
+    )
+    with connect(superuser) as connection:
+        connection.execute(
+            "INSERT INTO bank.disputes"
+            " (dispute_id, account_id, transaction_id, amount, notice_received_on)"
+            " VALUES (%s, %s, %s, 100, '2026-05-20')",
+            [dispute_id, ATM["account_id"], transaction_id],
+        )
+    yield dispute_id
+    with connect(superuser) as connection:
+        connection.execute(
+            "DELETE FROM bank.ledger_entries WHERE dispute_id = %s", [dispute_id]
+        )
+        connection.execute(
+            "DELETE FROM bank.disputes WHERE dispute_id = %s", [dispute_id]
+        )
+
+
+@pytest.fixture
+def credited(
+    bank_records: None, superuser: DatabaseSettings
+) -> Iterator[Callable[..., None]]:
+    """Writes, past row security, an action on PREPARER's case of the ATM dispute whose
+    payload credits the given dispute, and the bank's entry for it on the given day."""
+
+    def add(dispute_id: str, effective_on: date) -> None:
+        action_id = uuid.uuid4()
+        payload = ATM_CREDIT | {"dispute_id": dispute_id}
+        with connect(superuser) as connection:
+            connection.execute(
+                "INSERT INTO app.actions (action_id, case_id, preparer_oid, payload)"
+                " VALUES (%s, %s, %s, %s)",
+                [action_id, DISPUTE_CASES["atm"], PREPARER, Jsonb(payload)],
+            )
+            connection.execute(
+                "INSERT INTO bank.ledger_entries (idempotency_key, account_id,"
+                " dispute_id, event_type, amount, effective_on)"
+                " VALUES (%s, %s, %s, 'PROVISIONAL_CREDIT', %s, %s)",
+                [action_id, ATM["account_id"], dispute_id, ATM["amount"], effective_on],
+            )
+
+    yield add
+    with connect(superuser) as connection:
+        connection.execute("TRUNCATE bank.ledger_entries, app.approvals, app.actions")
+
+
+@pytest.mark.usefixtures("server")
+def test_without_a_credit_the_credit_date_is_none(
+    base_url: str, token: str, bank: Bank, computed_from: list[dict[str, Any]]
+) -> None:
+    limits(base_url, token, "atm")
+    assert computed_from[0]["provisionally_credited_on"] is None
+
+
+@pytest.mark.usefixtures("server")
+def test_the_credit_date_is_the_banks_entry_for_the_dispute(
+    base_url: str,
+    token: str,
+    bank: Bank,
+    credited: Callable[..., None],
+    computed_from: list[dict[str, Any]],
+) -> None:
+    credited(ATM["dispute_id"], date(2026, 5, 26))
+    limits(base_url, token, "atm")
+    assert computed_from[0]["provisionally_credited_on"] == date(2026, 5, 26)
+
+
+@pytest.mark.usefixtures("server")
+def test_a_credit_for_another_dispute_of_the_account_is_not_taken(
+    base_url: str,
+    token: str,
+    bank: Bank,
+    another_atm_dispute: str,
+    credited: Callable[..., None],
+    computed_from: list[dict[str, Any]],
+) -> None:
+    credited(another_atm_dispute, date(2026, 5, 26))
+    limits(base_url, token, "atm")
+    assert computed_from[0]["provisionally_credited_on"] is None
+
+
 @pytest.mark.usefixtures("server")
 def test_an_existing_customer_has_no_new_account_periods(
     base_url: str, token: str, bank: Bank
@@ -1609,9 +1701,7 @@ def test_a_transaction_without_a_country_is_refused(
 def test_a_plain_date_reaches_the_deadline_rule(
     base_url: str, token: str, bank: Bank, computed_from: list[dict[str, Any]]
 ) -> None:
-    given = dict(
-        zip(LATER_DATES, ("2026-05-26", "2026-05-27", "2026-05-28"), strict=True)
-    )
+    given = dict(zip(CALLERS_DATES, ("2026-05-27", "2026-05-28"), strict=True))
     limits(base_url, token, "atm", written_confirmation_required=True, **given)
     (arguments,) = computed_from
     assert arguments["written_confirmation_required"] is True
@@ -1625,7 +1715,8 @@ def test_a_plain_date_reaches_the_deadline_rule(
     ("name", "value"),
     [
         # A Unix time of 2026-05-27, which a strict date takes by itself.
-        *((name, "1779840000") for name in LATER_DATES),
+        *((name, "1779840000") for name in CALLERS_DATES),
+        ("provisionally_credited_on", "2026-05-27"),
         ("error_found_on", 1779840000),
         ("error_found_on", "20260527"),
         ("error_found_on", "2026-W22-3"),
@@ -1662,13 +1753,15 @@ def test_a_refusal_of_the_deadline_rule_is_passed_on(
 
 
 @pytest.mark.usefixtures("server")
-def test_rows_name_their_path(base_url: str, token: str, bank: Bank) -> None:
+def test_rows_name_their_path(
+    base_url: str, token: str, bank: Bank, credited: Callable[..., None]
+) -> None:
+    credited(ATM["dispute_id"], date(2026, 6, 4))
     result = limits(
         base_url,
         token,
         "atm",
         written_confirmation_required=True,
-        provisionally_credited_on="2026-06-04",
         investigation_completed_on="2026-06-10",
         error_found_on="2026-06-10",
     )
