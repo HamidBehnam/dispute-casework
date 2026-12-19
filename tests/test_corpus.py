@@ -35,14 +35,9 @@ from dispute_casework.corpus import (
     verified_manifest,
 )
 from dispute_casework.corpus_build import EMBEDDING_DEPLOYMENT_VERSION, chunks_jsonl
-from dispute_casework.database import (
-    LOADER,
-    TIERS,
-    DatabaseSettings,
-    connect,
-    engine,
-)
+from dispute_casework.database import LOADER, TIERS, DatabaseSettings, connect
 from dispute_casework.ecfr import Paragraph, parse_part
+from dispute_casework.engines import engine
 from dispute_casework.foundry import EMBEDDING_DEPLOYMENT, FoundrySettings
 from dispute_casework.procedures import read_procedures
 

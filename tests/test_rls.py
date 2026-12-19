@@ -14,7 +14,8 @@ from langchain_postgres import PGEngine, PGVectorStore
 from test_app_tables import privileges, relation
 
 from dispute_casework.corpus import SNAPSHOT_DIR, activate, load
-from dispute_casework.database import LOADER, TIERS, DatabaseSettings, connect, engine
+from dispute_casework.database import LOADER, TIERS, DatabaseSettings, connect
+from dispute_casework.engines import engine
 from dispute_casework.foundry import FoundrySettings
 from dispute_casework.retrieval import open_store, retrieve
 

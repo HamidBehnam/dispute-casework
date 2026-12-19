@@ -26,8 +26,9 @@ import numpy as np
 import numpy.typing as npt
 from psycopg import Connection
 
-from dispute_casework.database import LOADER, DatabaseSettings, connect, engine
+from dispute_casework.database import LOADER, DatabaseSettings, connect
 from dispute_casework.ecfr import ACCESS_LABEL, Paragraph, parse_part
+from dispute_casework.engines import engine
 from dispute_casework.foundry import (
     EMBEDDING_DEPLOYMENT,
     EMBEDDING_DIMENSIONS,

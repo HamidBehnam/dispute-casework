@@ -4,7 +4,8 @@ from alembic import context
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
-from dispute_casework.database import DatabaseSettings, connect, engine
+from dispute_casework.database import DatabaseSettings, connect
+from dispute_casework.engines import engine
 
 settings = DatabaseSettings()
 runner = create_engine(

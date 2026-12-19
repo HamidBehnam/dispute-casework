@@ -34,13 +34,8 @@ from langchain_postgres.v2.hybrid_search_config import HybridSearchConfig
 from langchain_postgres.v2.indexes import DistanceStrategy
 
 from dispute_casework.corpus import SNAPSHOT_DIR, load, read_corpus
-from dispute_casework.database import (
-    CONNECTION_LIMIT,
-    LOADER,
-    DatabaseSettings,
-    engine,
-    tier_engines,
-)
+from dispute_casework.database import CONNECTION_LIMIT, LOADER, DatabaseSettings
+from dispute_casework.engines import engine, tier_engines
 from dispute_casework.foundry import FoundrySettings, embeddings
 from dispute_casework.identity import IdentitySettings, issuer
 from dispute_casework.retrieval import ID_COLUMN, TABLE, hybrid_config, open_store

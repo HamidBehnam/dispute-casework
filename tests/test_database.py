@@ -1,8 +1,11 @@
-"""The two sign-in paths of database.connect and the engine creator, offline."""
+"""The two sign-in paths of database.connect and the engine creator, offline, and the
+processes that connect without loading the vector store."""
 
 import asyncio
 import base64
 import json
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -197,3 +200,20 @@ def test_entra_creator_takes_user_and_password_from_the_token(
 
 def test_password_creator_has_no_credential() -> None:
     assert async_connection(DatabaseSettings(url=LOCAL_URL)) == (AsyncConnection, {})
+
+
+@pytest.mark.parametrize(
+    "module", ["dispute_casework.mcp_server", "dispute_casework.mockbank"]
+)
+def test_the_server_and_the_bank_import_no_vector_store(module: str) -> None:
+    imported = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"import sys, {module}; print('langchain_postgres' in sys.modules)",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert imported.stdout == "False\n"

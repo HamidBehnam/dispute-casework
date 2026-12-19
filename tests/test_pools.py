@@ -24,10 +24,9 @@ from dispute_casework.database import (
     DatabaseSettings,
     checkpointer_pool,
     connect,
-    engine,
     role_pool,
-    tier_engines,
 )
+from dispute_casework.engines import engine, tier_engines
 
 
 def test_startup_refuses_pools_over_the_connection_limit(
