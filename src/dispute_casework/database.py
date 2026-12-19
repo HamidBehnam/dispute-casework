@@ -9,22 +9,17 @@ DATABASE_URL without a password signs in with an Entra token from the
 credential that AZURE_TOKEN_CREDENTIALS names.
 """
 
-from functools import partial
 from typing import Any, Self, cast
 
 from azure.identity import DefaultAzureCredential
 from azure.identity.aio import DefaultAzureCredential as AsyncDefaultAzureCredential
 from azure_postgresql_auth.psycopg3 import AsyncEntraConnection, EntraConnection
-from langchain_postgres import PGEngine
 from psycopg import AsyncConnection, Connection
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import event
-from sqlalchemy.engine.interfaces import DBAPIConnection
-from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry, PoolResetState
 
 CONNECTION_LIMIT = 20
 TIERS = ("tier_public", "tier_full")
@@ -98,58 +93,8 @@ def async_connection(
     return AsyncConnection, {}
 
 
-def reset_role_on_return(
-    dbapi_connection: DBAPIConnection,
-    record: ConnectionPoolEntry,
-    state: PoolResetState,
-) -> None:
-    # Rolled back, reset and committed here; a connection being invalidated or
-    # garbage collected is not returned to the pool.
-    if state.asyncio_safe and not state.terminate_only:
-        dbapi_connection.rollback()
-        dbapi_connection.cursor().execute("RESET ROLE")
-        dbapi_connection.commit()
-
-
-class RoleBoundPool(AsyncAdaptedQueuePool):
-    """A pool whose connections return to the role their startup option bound."""
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        # SQLAlchemy 2.1 accepts asyncio pool listeners per instance only.
-        event.listen(self, "reset", reset_role_on_return)
-
-
 async def reset_role(connection: AsyncConnection[Any]) -> None:
     await connection.execute("RESET ROLE")
-
-
-def engine(
-    settings: DatabaseSettings, pool_size: int, max_overflow: int, **kwargs: Any
-) -> PGEngine:
-    connection_class, keywords = async_connection(settings)
-    creator = partial(
-        connection_class.connect, settings.url.get_secret_value(), **keywords | kwargs
-    )
-    # The URL names the dialect only; the creator carries every connection parameter.
-    return PGEngine.from_connection_string(
-        "postgresql+psycopg://",
-        async_creator=creator,
-        poolclass=RoleBoundPool,
-        pool_size=pool_size,
-        max_overflow=max_overflow,
-        pool_reset_on_return=None,
-    )
-
-
-def tier_engines(settings: DatabaseSettings) -> dict[str, PGEngine]:
-    check_pool_budget()
-    return {
-        tier: engine(
-            settings, TIER_POOL_SIZE, TIER_MAX_OVERFLOW, options=f"-c role={tier}"
-        )
-        for tier in TIERS
-    }
 
 
 def checkpointer_pool(
