@@ -809,11 +809,13 @@ def test_a_call_that_cannot_be_recorded_does_not_run(
     token: str,
     bodies_run: list[str],
     without_audit_insert: Callable[[], None],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     without_audit_insert()
     answer = refusal(base_url, token, TOOL, case_id=CASE)
     assert answer == "authorization is unavailable"
     assert bodies_run == []
+    assert logged(caplog) == [(PREPARER, OPERATION, CASE, "allowed")]
 
 
 @pytest.mark.parametrize("outcome", ["succeeded", "failed"])
@@ -919,6 +921,32 @@ def test_a_viewers_denial_is_logged(
     viewer = token_for(PREPARER, "restricted_viewer")
     assert refusal(base_url, viewer, TOOL, case_id=CASE) == "not allowed"
     assert logged(caplog) == [(PREPARER, OPERATION, CASE, "denied")]
+    assert events(superuser) == []
+
+
+def test_a_denial_whose_event_fails_is_still_a_denial(
+    base_url: str,
+    token_for: Token,
+    bodies_run: list[str],
+    superuser: DatabaseSettings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A constraint of the test's own refuses the event: an error other than a
+    missing privilege."""
+    with connect(superuser) as connection:
+        connection.execute(
+            "ALTER TABLE app.audit_events"
+            " ADD CONSTRAINT no_denial CHECK (outcome <> 'denied') NOT VALID"
+        )
+    try:
+        approver = token_for(PREPARER, "approver")
+        answer = refusal(base_url, approver, TOOL, case_id=OTHERS_APPROVED_CASE)
+    finally:
+        with connect(superuser) as connection:
+            connection.execute("ALTER TABLE app.audit_events DROP CONSTRAINT no_denial")
+    assert answer == "not allowed"
+    assert bodies_run == []
+    assert logged(caplog) == [(PREPARER, OPERATION, OTHERS_APPROVED_CASE, "denied")]
     assert events(superuser) == []
 
 
