@@ -411,22 +411,28 @@ resource "azurerm_container_app" "dcw" {
     }
 
     container {
-      name   = "mockbank"
-      image  = local.backend_image
-      cpu    = 0.13
-      memory = "0.25Gi"
-      args   = ["--port", "8002"]
+      name    = "mockbank"
+      image   = local.backend_image
+      cpu     = 0.13
+      memory  = "0.25Gi"
+      command = ["uvicorn", "dispute_casework.mockbank:create_app", "--factory", "--host", "0.0.0.0"]
+      args    = ["--port", "8002"]
 
       env {
-        name        = "ORIGIN_HEADER_SECRET"
-        secret_name = "origin-header-secret"
+        name  = "DATABASE_URL"
+        value = var.database_url
       }
-      dynamic "env" {
-        for_each = local.identity_env
-        content {
-          name  = env.key
-          value = env.value
-        }
+      env {
+        name        = "BANK_API_KEY"
+        secret_name = "bank-api-key"
+      }
+      env {
+        name  = "AZURE_TOKEN_CREDENTIALS"
+        value = "managedidentitycredential"
+      }
+      env {
+        name  = "AZURE_CLIENT_ID"
+        value = azurerm_user_assigned_identity.main.client_id
       }
 
       startup_probe {
