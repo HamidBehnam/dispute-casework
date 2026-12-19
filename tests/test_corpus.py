@@ -527,6 +527,19 @@ def test_load_refuses_a_chunk_of_a_paragraph_its_sources_do_not_hold(
         load(UNREACHED, directory, UNUSED)
 
 
+@pytest.mark.usefixtures("database_unreached")
+def test_load_refuses_a_chunk_of_a_paragraph_its_sources_do_not_hold_with_no_content(
+    tmp_path: Path,
+) -> None:
+    def add(chunks: list[dict[str, Any]]) -> None:
+        regulation = next(c for c in chunks if c["paragraph_id"] == "1005.11(c)(1)")
+        chunks.append(regulation | {"paragraph_id": "1005.11(c)(9)", "content": None})
+
+    directory = edited_default_copy(tmp_path, edit_chunks=add)
+    with pytest.raises(ValueError, match=re.escape("1005.11(c)(9) is not the chunk")):
+        load(UNREACHED, directory, UNUSED)
+
+
 def test_the_embedding_version_is_the_deployed_and_the_recorded_one() -> None:
     manifests = [
         json.loads(path.read_text(encoding="utf-8"))

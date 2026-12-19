@@ -209,12 +209,13 @@ def read_corpus(
     }
     own_texts = {paragraph.paragraph_id: paragraph.text for paragraph in paragraphs}
     for chunk in chunks:
-        if rebuilt.get(chunk["paragraph_id"]) != chunk["content"]:
+        paragraph_id = chunk["paragraph_id"]
+        if paragraph_id not in rebuilt or rebuilt[paragraph_id] != chunk["content"]:
             raise ValueError(
-                f"{chunk['paragraph_id']} is not the chunk {XML}, {HTML} and"
+                f"{paragraph_id} is not the chunk {XML}, {HTML} and"
                 f" {PROCEDURES}/ rebuild"
             )
-        chunk["own_text"] = own_texts[chunk["paragraph_id"]]
+        chunk["own_text"] = own_texts[paragraph_id]
     vectors = np.load(directory / EMBEDDINGS)
     if (
         vectors.shape != (len(chunks), EMBEDDING_DIMENSIONS)
