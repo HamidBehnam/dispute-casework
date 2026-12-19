@@ -24,7 +24,7 @@ from psycopg.rows import DictRow
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dispute_casework.database import BANK_POOL_SIZE, DatabaseSettings, role_pool
+from dispute_casework.database import DatabaseSettings, role_pool
 
 BANK_API_KEY_MIN_LENGTH = 32
 # A management operation's event gets its own token, derived from the
@@ -195,7 +195,7 @@ Connection = AsyncConnection[DictRow]
 
 def create_app() -> FastAPI:
     expected = BankSettings().bank_api_key.get_secret_value().encode()
-    pool = role_pool(DatabaseSettings(), "bank_rw", BANK_POOL_SIZE)
+    pool = role_pool(DatabaseSettings(), "bank_rw")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

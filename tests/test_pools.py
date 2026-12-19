@@ -2,18 +2,24 @@
 
 import asyncio
 import re
+import secrets
+from collections.abc import Callable
 from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
+from fastmcp import FastMCP
 from psycopg.rows import DictRow
 from sqlalchemy import text
 
 from dispute_casework import database as pools
+from dispute_casework import mcp_server, mockbank
 from dispute_casework.database import (
     CONNECTION_LIMIT,
+    ROLE_POOL_SIZES,
     TIERS,
     DatabaseSettings,
     checkpointer_pool,
@@ -34,35 +40,70 @@ def test_startup_refuses_pools_over_the_connection_limit(
         pools.check_pool_budget,
         partial(tier_engines, settings),
         partial(checkpointer_pool, settings),
-        partial(role_pool, settings, "app_rw", 1),
+        partial(role_pool, settings, "app_rw"),
     ):
         with pytest.raises(RuntimeError, match=f"allows {CONNECTION_LIMIT}"):
             start()
 
 
-@pytest.mark.parametrize("share", ["BANK_POOL_SIZE", "CORPUS_LOAD_CONNECTIONS"])
+@pytest.mark.parametrize(
+    "one_more",
+    [
+        lambda monkeypatch: monkeypatch.setitem(
+            pools.ROLE_POOL_SIZES, "bank_rw", pools.ROLE_POOL_SIZES["bank_rw"] + 1
+        ),
+        lambda monkeypatch: monkeypatch.setattr(
+            pools, "CORPUS_LOAD_CONNECTIONS", pools.CORPUS_LOAD_CONNECTIONS + 1
+        ),
+    ],
+    ids=["bank_rw", "CORPUS_LOAD_CONNECTIONS"],
+)
 def test_the_budget_counts_the_bank_and_a_corpus_load(
-    monkeypatch: pytest.MonkeyPatch, share: str
+    monkeypatch: pytest.MonkeyPatch, one_more: Callable[[pytest.MonkeyPatch], None]
 ) -> None:
     """The budget is full: one more connection for either share is refused."""
     pools.check_pool_budget()
-    monkeypatch.setattr(pools, share, getattr(pools, share) + 1)
+    one_more(monkeypatch)
     with pytest.raises(RuntimeError, match=f"can open {CONNECTION_LIMIT + 1} "):
         pools.check_pool_budget()
 
 
-@pytest.mark.parametrize(
-    ("share", "connections"), [("MCP_APP_POOL_SIZE", 1), ("MCP_TIER_POOL_SIZE", 2)]
-)
+@pytest.mark.parametrize("role", ["app_rw", *TIERS])
 def test_the_budget_counts_the_mcp_server(
-    monkeypatch: pytest.MonkeyPatch, share: str, connections: int
+    monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
     """The server holds one pool for the case tables and one for each tier."""
     pools.check_pool_budget()
-    monkeypatch.setattr(pools, share, getattr(pools, share) + 1)
-    total = CONNECTION_LIMIT + connections
-    with pytest.raises(RuntimeError, match=f"can open {total} "):
+    monkeypatch.setitem(pools.ROLE_POOL_SIZES, role, pools.ROLE_POOL_SIZES[role] + 1)
+    with pytest.raises(RuntimeError, match=f"can open {CONNECTION_LIMIT + 1} "):
         pools.check_pool_budget()
+
+
+def test_the_server_and_the_bank_build_each_pool_at_the_size_the_budget_counts(
+    database: DatabaseSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database.url.get_secret_value())
+    monkeypatch.setenv("MCP_URL", "http://127.0.0.1:8003")
+    monkeypatch.setenv("BANK_URL", "http://127.0.0.1:8002")
+    monkeypatch.setenv("BANK_API_KEY", secrets.token_urlsafe(32))
+    sizes = {}
+
+    # Whatever else the bank passes reaches role_pool, a size included.
+    def recording(settings: DatabaseSettings, role: str, *rest: Any) -> Any:
+        pool = role_pool(settings, role, *rest)
+        sizes[role] = pool.max_size
+        return pool
+
+    monkeypatch.setattr(mockbank, "role_pool", recording)
+    mockbank.create_app()
+
+    async def serve() -> None:
+        async with mcp_server.lifespan(FastMCP()) as state:
+            sizes["app_rw"] = state["app"].max_size
+            sizes.update({tier: pool.max_size for tier, pool in state["tiers"].items()})
+
+    asyncio.run(serve())
+    assert sizes == ROLE_POOL_SIZES
 
 
 def test_the_administrator_gives_the_login_the_limit_the_budget_checks() -> None:
@@ -176,11 +217,13 @@ def test_a_checkpointer_connection_returns_to_its_bound_role(
 
 @pytest.mark.parametrize("role", ["app_rw", *TIERS])
 def test_an_mcp_connection_returns_to_its_bound_role(
-    database: DatabaseSettings, role: str
+    database: DatabaseSettings, monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
+    # One connection in the pool, so the second checkout gets the first one back.
+    monkeypatch.setitem(pools.ROLE_POOL_SIZES, role, 1)
+
     async def switch_then_check_out_again() -> tuple[str, str]:
-        # One connection in the pool, so the second checkout gets the first one back.
-        async with role_pool(database, role, 1) as pool:
+        async with role_pool(database, role) as pool:
             async with pool.connection() as connection:
                 await connection.execute("SET ROLE lg_app")
                 switched = await connection.execute("SELECT current_user")

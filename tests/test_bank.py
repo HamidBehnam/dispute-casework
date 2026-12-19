@@ -24,7 +24,12 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from dispute_casework import bank_build, bank_seed, mockbank
-from dispute_casework.database import DatabaseSettings, connect, role_pool
+from dispute_casework.database import (
+    ROLE_POOL_SIZES,
+    DatabaseSettings,
+    connect,
+    role_pool,
+)
 
 KEY = secrets.token_urlsafe(32)
 KEYED = {"Authorization": KEY}
@@ -594,11 +599,13 @@ def test_the_loader_refuses_a_bank_that_holds_rows(runner: DatabaseSettings) -> 
 
 
 def test_a_bank_pool_connection_returns_to_bank_rw(
-    database: DatabaseSettings,
+    database: DatabaseSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # One connection in the pool, so the second checkout gets the first one back.
+    monkeypatch.setitem(ROLE_POOL_SIZES, "bank_rw", 1)
+
     async def switch_then_check_out_again() -> tuple[str, str]:
-        # One connection in the pool, so the second checkout gets the first one back.
-        async with role_pool(database, "bank_rw", 1) as pool:
+        async with role_pool(database, "bank_rw") as pool:
             async with pool.connection() as connection:
                 await connection.execute("SET ROLE app_rw")
                 switched = await connection.execute("SELECT current_user")

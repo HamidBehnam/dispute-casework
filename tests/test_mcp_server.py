@@ -40,7 +40,12 @@ from dispute_casework.corpus import (
     read_corpus,
     sha256,
 )
-from dispute_casework.database import DatabaseSettings, connect, role_pool
+from dispute_casework.database import (
+    ROLE_POOL_SIZES,
+    DatabaseSettings,
+    connect,
+    role_pool,
+)
 from dispute_casework.deadlines import Deadlines, compute_deadlines
 from dispute_casework.foundry import FoundrySettings
 from dispute_casework.identity import IdentitySettings, Principal, issuer
@@ -680,8 +685,8 @@ def test_a_silent_pdp_refuses_the_call_and_holds_no_connection(
 ) -> None:
     pools = {}
 
-    def recording(settings: DatabaseSettings, role: str, size: int) -> Any:
-        pools[role] = role_pool(settings, role, size)
+    def recording(settings: DatabaseSettings, role: str) -> Any:
+        pools[role] = role_pool(settings, role)
         return pools[role]
 
     ran = []
@@ -802,7 +807,7 @@ def test_the_principals_settings_and_the_reads_share_one_transaction(
 
     async def read() -> Any:
         async with (
-            role_pool(database, "app_rw", 1) as pool,
+            role_pool(database, "app_rw") as pool,
             principal_transaction(pool, principal) as connection,
         ):
             return await (await connection.execute(CASE_BY_ID, [CASE])).fetchone()
@@ -813,13 +818,14 @@ def test_the_principals_settings_and_the_reads_share_one_transaction(
 
 
 def test_no_principal_setting_outlives_its_transaction(
-    database: DatabaseSettings,
+    database: DatabaseSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     principal = Principal(oid=PREPARER, roles=frozenset({"preparer"}))
+    # One connection, so the second checkout gets the one the first returned.
+    monkeypatch.setitem(ROLE_POOL_SIZES, "app_rw", 1)
 
     async def settings_left() -> Any:
-        # One connection, so the second checkout gets the one the first returned.
-        async with role_pool(database, "app_rw", 1) as pool:
+        async with role_pool(database, "app_rw") as pool:
             async with principal_transaction(pool, principal):
                 pass
             async with pool.connection() as connection:
