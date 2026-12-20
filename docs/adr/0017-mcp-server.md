@@ -1,0 +1,69 @@
+# ADR 0017: The MCP server, its case gate and its audit events
+
+Status: Accepted. Supersedes 0005, 0007, 0012 and 0015 in part:
+- 0005, the "One engine per tier." bullet's "`database.engine`" and "refuses to start when the pools of this process could exceed the login's `CONNECTION LIMIT` of 16; the budget across processes belongs to step 4" (the engines are in `dispute_casework.engines`, and the check counts every process's pools against a limit of 20);
+- 0005, the "Role reset on checkin" entry's "`database.RoleBoundPool`, `database.reset_role_on_return`" and the "Engines, pools and the budget check" entry's "`database.engine`" (each now in `dispute_casework.engines`);
+- 0007, the "One Container App with four containers" bullet's "which run the backend image on their own ports until those services are deployed" (in `infra/app` they run the MCP server's and the bank's own modules from the backend image);
+- 0012, the "The pool budget counts every process" bullet's "sums 12 for the backend, 2 for the bank and 2 for a corpus load" and "16 against the login's `CONNECTION LIMIT` of 16" (the sum is 12 for the backend, 2 for the bank, 4 for the MCP server and 2 for a corpus load, 20 against 20);
+- 0015, the "The seam is three functions" bullet's "which nothing in the application calls at this step", and the "What it changed" paragraph's "the start-up check is the only code that asks the engine" and "nothing stores the kill switch" (the MCP server asks the engine on every tool call, and `app.system_flags` stores the switch).
+
+## Context
+
+The agent reads the synthetic account through MCP tools. ADR 0008 gave the MCP server its own audience and the backend an On-Behalf-Of exchange for it; ADR 0012 gave the bank its routes and a key only the MCP server and the bank hold; ADR 0013 gave the deadline function, which takes the regulation's facts rather than bank records; ADR 0015 gave a tool call the action `call:<tool>` on its case and the switch the attribute `writes_enabled`. This step builds the server: four tools, who may call each on which case, how each call is recorded, and where the switch is stored.
+
+## Decision
+
+- **FastMCP's HTTP app, in a process of its own.** `create_app` builds a `FastMCP` server with the four tools, strict input validation and masked error details, and serves `http_app(stateless_http=True, host_origin_protection=True)` under uvicorn. No session is kept between requests, and a request with a foreign `Origin`, or a `Host` other than the loopback or the connection's own address, is refused. The lifespan opens the Cerbos client, three role pools and the bank's client, and closes them at shutdown. The backend's client pins the protocol version `2026-07-28`.
+- **The token is the server's own.** FastMCP's `JWTVerifier` checks the issuer, the key set, the MCP registration's audience, RS256 and the `access_as_user` scope, inside a `RemoteAuthProvider` that serves the protected-resource metadata. The principal is built from the verified claims by `principal_from`, the function `parse_token` uses; claims that make no principal are refused as "the token names no valid principal".
+- **The metadata names the server's real internal address.** In `infra/app`, `MCP_URL` is `http://127.0.0.1:8001`, and the document's resource is that URL with `/mcp`. RFC 9728 asks for https and for the URL the client called; without TLS on the loopback both cannot hold, so the resource is the URL the backend calls, over plain HTTP. The ingress targets the backend's port only.
+- **One gate before every tool.** `CaseGate`, a FastMCP middleware, runs on every tool call:
+  - It finds the case from the argument each tool names: `case_id` for the three reads, `action_id` for `post_action`. A tool with no entry is refused as "not allowed".
+  - It reads the case and the switch as the caller, in one transaction that sets `app.oid` and `app.roles` for that transaction only, and returns the connection before it asks Cerbos `call:<tool>` on that case.
+  - "no such case" when the caller sees no case: an unseen or missing case, an ID that is not a UUID, or a missing action. Cerbos is not asked.
+  - "not allowed" when Cerbos denies.
+  - "authorization is unavailable" when the database or the engine does not answer, and when an allowed call's first event cannot be written.
+- **Every decided call is recorded.** The decision, `allowed` or `denied`, is committed before the body runs; an allowed call's outcome, `succeeded`, `failed` or `unknown`, follows it under the same `call_id`. Revision 0008 adds `call_id`, `operation`, `outcome` and `action_id` to `app.audit_events`, with `app_rw`'s insert on exactly those beside the case and the actor, and holds `outcome` to those five values by a CHECK.
+  - What the caller cannot write goes to a warning log line naming the principal, operation, ID and outcome: a restricted viewer's denial, a lost outcome, a cancelled call, an unanswered gate, "no such case", a tool with no entry and a token with no principal.
+  - The restrictive policy `audit_events_action` admits an event's `action_id` only when it is null or names an action the writer sees on the event's own case.
+- **The write switch is a table that starts off.** `app.system_flags` holds one row, by a unique index on a constant, inserted with `writes_enabled` false. It is owned by `app_owner`, and `app_rw` may only read it. The gate reads it beside the case and a missing row reads as false, so Cerbos denies `call:post_action` until the administrators group turns it on.
+- **The four tools take a case or an action, never an account or a dispute.**
+  - `account_activity(case_id)` reads the dispute the case names in `app.cases.dispute_id` (revision 0008, nullable, no foreign key, since the dispute is the bank's record), then the bank's dispute and account, and answers the account without its holder's name and every entry on it.
+  - `deadlines(case_id, …)` takes from the bank the notice date, the disputed transfer's date, country and channel, the sent date of the statement whose period holds the transfer, the first deposit and the credit date; from the caller, whether written confirmation was asked for, whether the customer is an existing one, and the dates the investigation was completed and the error found. The first deposit is the earliest entry above zero on the deposit, ATM or ACH channel. The credit date is the date of the bank's entry whose token is an action of the case's dispute. A credit card account is refused. Each row names whether it always applies, applies to finish in time or applies if more time is taken, and the provisional-credit row names the two paragraphs under which the bank may take the longer period without a credit.
+  - `citation_lookup(case_id, paragraph_id)` answers the paragraph's own text from `own_text`, a column revision 0009 adds to `corpus.chunks`, on the tier whose labels Cerbos allows. Revision 0009 also keys a chunk by its snapshot and paragraph, so a paragraph has one chunk per snapshot, and empties the table and deactivates every snapshot so the corpus is loaded again with the column filled.
+  - `post_action(action_id)` reads the action with its `approve` approval, as the caller, checks the payload against the provisional-credit shape and the case's own dispute, and posts it with the action ID as the bank's idempotency key. A lost or unreadable answer, a 200 without an event and an unnamed status answer "the outcome is unknown; call again with the same action", recorded as `unknown`; the bank's named refusals are passed on as their own messages.
+- **One bank client with a 10-second limit, and a 60-second limit on each call.** httpx applies its limit to each connect, read, write and pool wait, so it bounds no call; the backend's client ends a whole tool call at 60 seconds. No bank call is retried.
+- **The backend's client exchanges once per context.** `mcp_client` makes one On-Behalf-Of exchange when it opens and gives every call that token. It holds the token and does not return it.
+- **The pools fit a limit of 20.** The server opens `app_rw` at 2 and each tier at 1. `check_pool_budget` counts the two tiers at 4 each, the checkpointer at 4, the bank and the MCP server at 6 and a corpus load at 2: 20 against the login's limit of 20. The limit is revisited when the backend needs another pool. The vector-store engines are in `dispute_casework.engines`, so importing the MCP server or the bank loads no `langchain_postgres`.
+- **No dependency is added.** FastMCP 4.2.9 was already pinned; the tests import `McpError` from FastMCP.
+- **The two verifiers differ, as `tests/test_token_parity.py` holds them.** The MCP verifier accepts a token without `exp`, `nbf` or `iat`, with `iat` in the future, or with its scope in `scope` in place of `scp`; `parse_token` refuses each. `parse_token` allows 300 seconds of skew on `exp` and `nbf`; the MCP verifier refuses a token 5 seconds past `exp` and one whose `nbf` is 35 seconds ahead, and accepts one 25 seconds ahead.
+- **On Azure and in the live run.** On Dec 20, 2026, psql-dcw-cus was migrated from 0007 to 0009 (16:53Z), loaded with the 1,862-chunk default snapshot as the administrators group without a loader grant (16:54–17:05Z), given an application-login connection limit of 20 (17:05Z), and stopped (17:08Z). On psql-dcw-cus the administrators group reaches the roles it created without a membership row that carries SET or INHERIT, and the local runner does not; the cause is not established. On Dec 20, 2026, the live suite passed 35 of 35 against the identity tenant, including a tool call from the backend to the MCP server on an exchanged token that the server's case gate refused as "no such case". `infra/app` is applied at step 18; until then the `mcp` and `mockbank` containers' commands and settings and the bank key's secret exist in the files only.
+
+## What it does
+
+A tool runs only after the gate has read its case as the caller, Cerbos has allowed the call, and the decision is committed. A call names its case or its action and no account or dispute, so a caller reaches the bank only through a case they may work. A post moves money only for an approved action, once, under its own ID, and only while the switch is on. A citation is the paragraph's own text from the snapshot the caller's tier shows.
+
+## What it changed and what it costs
+
+**What it changed.** The FastMCP container runs a server of its own, with its own token audience, three pools and a bank client. `app.audit_events` records tool calls, `app.cases` names its dispute, the switch has a table, and every corpus chunk carries its paragraph's own text.
+
+**What it costs:**
+- **A database write before every decided call and one after every allowed call,** and an allowed call does not run when the first cannot be written.
+- **The budget is full again.** The four connections the MCP server needs took the login's limit from 16 to 20.
+- **Two cases on one dispute give the second no credit date.** Whether `app.cases.dispute_id` is unique is decided when cases are created, at step 14.
+- **A database that is down reaches the gate as a pool timeout of up to 30 seconds,** and no statement timeout is set; step 13 adds retries and timeouts.
+- **An approver has no read tool:** Cerbos gives the three reads to the preparer only, and step 16 takes this up.
+- **The bank calls are not retried;** retries come at step 13.
+- **The `mcp` container keeps 0.25Gi of memory** until the running server is measured on Azure at step 18.
+- **The switch starts off** and is turned on by hand by the administrators group, at step 18.
+
+**Not shown yet:** an allowed call, a Cerbos denial, an audit event, a bank call or a post through the live path (the live run met only "no such case"); the MCP server against psql-dcw-cus or in a container on Azure; the server's memory on Azure; a token the MCP verifier refuses, live; the image on amd64; and the MCP server's answer when the key set cannot be fetched, where the API answers 503.
+
+## Why it over the alternatives
+
+- **A middleware of the project's own over FastMCP's authorization middleware.** FastMCP's check receives the token and the component, not the call's arguments, so it cannot name a case, and any exception other than its own denial reads as a denial, so an engine that does not answer would look like one. `Depends` with a call argument guards only the tools that declare it and runs after argument validation.
+- **Over cerbos-fastmcp 0.2.0.** Its resource is one kind per deployment, `mcp_server`, whose attributes are the request's own arguments; the policy here needs a `case` whose preparer, status and switch are read from the database as the caller. It documents no refusal other than a missing principal, so an unseen case, a denial and an unanswered engine would look alike.
+- **Events in the case tables over a log or a span.** None of FastMCP's logging, timing or usage middleware, the tool call's span or Cerbos's own audit writes an event under the caller's row security, or makes a committed event a condition for running.
+- **A restrictive policy over a foreign key on `action_id`.** A key does not tie the action to the event's own case, and its check bypasses row security.
+- **The paragraph's own text over the chunk's content.** A chunk's content also carries the paragraph's ID, its heading path and the text of other paragraphs; a citation shows the paragraph alone.
+- **A real HTTP server in tests over an in-memory client.** An in-memory client verifies no token; the tests run the server on uvicorn at 127.0.0.1 with locally signed tokens.
+- **The case ID over account or dispute tokens as arguments.** The bank's record tables have no row security and answer the key alone (ADR 0012), so a tool that took a bank token would read any account; the case ties the call to what row security and Cerbos decide.
