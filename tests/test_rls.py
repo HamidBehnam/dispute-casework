@@ -544,3 +544,28 @@ def test_a_second_chunk_of_one_paragraph_in_a_snapshot_is_refused(
             f"INSERT INTO corpus.chunks (chunk_id, {columns})"
             f" SELECT gen_random_uuid(), {columns} FROM corpus.chunks LIMIT 1"
         )
+
+
+def test_a_second_chunk_of_one_paragraph_in_a_snapshot_is_refused_under_another_label(
+    rows: dict[str, set[str]],
+    database: DatabaseSettings,
+    loader_grant: Callable[[], AbstractContextManager[None]],
+) -> None:
+    columns = (
+        "content, embedding, content_tsv, paragraph_id, part, section, source,"
+        " legal_status, snapshot, corpus_snapshot, procedure_version, own_text"
+    )
+    with (
+        loader_grant(),
+        connect(database, options=f"-c role={LOADER}") as loader,
+        pytest.raises(
+            psycopg.errors.UniqueViolation, match="chunks_snapshot_paragraph"
+        ),
+    ):
+        loader.execute(
+            "INSERT INTO corpus.chunks"
+            f" (chunk_id, access_label, procedure_id, {columns})"
+            " SELECT gen_random_uuid(), 'restricted', 'fixture-restricted',"
+            f" {columns} FROM corpus.chunks WHERE procedure_id = 'fixture-public'"
+            " LIMIT 1"
+        )

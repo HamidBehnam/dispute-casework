@@ -501,13 +501,21 @@ def test_load_refuses_chunk_counts_other_than_the_manifests(tmp_path: Path) -> N
         load(UNREACHED, directory, UNUSED)
 
 
+@pytest.mark.parametrize(
+    "altered",
+    [
+        lambda content: content.replace("10 business", "9 business"),
+        lambda content: content[:-1],
+    ],
+    ids=["sorts above", "sorts below"],
+)
 @pytest.mark.usefixtures("database_unreached")
-def test_load_refuses_a_chunk_its_sources_do_not_rebuild(tmp_path: Path) -> None:
+def test_load_refuses_a_chunk_its_sources_do_not_rebuild(
+    tmp_path: Path, altered: Callable[[str], str]
+) -> None:
     def edit(chunks: list[dict[str, Any]]) -> None:
         regulation = next(c for c in chunks if c["paragraph_id"] == "1005.11(c)(1)")
-        regulation["content"] = regulation["content"].replace(
-            "10 business", "9 business"
-        )
+        regulation["content"] = altered(regulation["content"])
 
     directory = edited_default_copy(tmp_path, edit_chunks=edit)
     with pytest.raises(ValueError, match=re.escape("1005.11(c)(1) is not the chunk")):
