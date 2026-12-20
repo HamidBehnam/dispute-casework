@@ -1612,10 +1612,28 @@ NEW_ACCOUNT = DISPUTES["new_account"]
     [
         ({"channel": "atm", "amount": 50000}, date(2026, 9, 1), True),
         ({"channel": "ach", "amount": 50000}, date(2026, 9, 1), True),
+        ({"channel": "deposit", "amount": 1}, date(2026, 9, 1), True),
         ({"channel": "card", "amount": 500}, date(2026, 10, 20), False),
+        (
+            {
+                "channel": "management_operation",
+                "descriptor": "PROVISIONAL CREDIT",
+                "merchant_country": None,
+                "amount": 50000,
+            },
+            date(2026, 10, 20),
+            False,
+        ),
         (None, date(2026, 10, 20), False),
     ],
-    ids=["atm-credit", "ach-credit", "card-credit", "debits-only"],
+    ids=[
+        "atm-credit",
+        "ach-credit",
+        "one-cent-deposit",
+        "card-credit",
+        "provisional-credit",
+        "debits-only",
+    ],
 )
 def test_the_first_deposit_is_the_first_credit_on_a_deposit_channel(
     added: dict[str, Any] | None,
