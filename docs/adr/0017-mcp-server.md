@@ -6,7 +6,7 @@ Status: Accepted. Supersedes 0005, 0007, 0012 and 0015 in part:
 - 0005, the "Logins." bullet's "a `CONNECTION LIMIT` of 16" and the "What it changed and cost." bullet's "which refuses to start a process whose pools could exceed the login's `CONNECTION LIMIT` of 16" (the login's limit is 20, and the check counts every process's pools against it);
 - 0007, the "One Container App with four containers" bullet's "which run the backend image on their own ports until those services are deployed" (in `infra/app` they run the MCP server's and the bank's own modules from the backend image);
 - 0012, the "The pool budget counts every process" bullet's "sums 12 for the backend, 2 for the bank and 2 for a corpus load" and "16 against the login's `CONNECTION LIMIT` of 16" (the sum is 12 for the backend, 2 for the bank, 4 for the MCP server and 2 for a corpus load, 20 against 20);
-- 0015, the "The seam is three functions" bullet's "which nothing in the application calls at this step", and the "What it changed" paragraph's "the start-up check is the only code that asks the engine" and "nothing stores the kill switch" (the MCP server asks the engine on every tool call, and `app.system_flags` stores the switch).
+- 0015, the "The seam is three functions" bullet's "which nothing in the application calls at this step", and the "What it changed" paragraph's "the start-up check is the only code that asks the engine" and "nothing stores the kill switch" (the MCP server asks the engine on each tool call on a case the caller sees, and `app.system_flags` stores the switch).
 
 ## Context
 
