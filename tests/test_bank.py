@@ -39,7 +39,8 @@ SEED: dict[str, Any] = json.loads(bank_seed.SEED_FILE.read_text(encoding="utf-8"
 
 
 def scenario(name: str) -> dict[str, Any]:
-    return next(d for d in SEED["disputes"] if d["scenario"] == name)
+    disputes: list[dict[str, Any]] = SEED["disputes"]
+    return next(d for d in disputes if d["scenario"] == name)
 
 
 DISPUTE = scenario("pos_debit")
