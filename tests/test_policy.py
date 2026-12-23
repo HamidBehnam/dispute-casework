@@ -195,8 +195,8 @@ def logged_output(matches: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
     while (record := decision_logged(matches)) is None:
         assert time.monotonic() < deadline, "no decision log line for the call"
         time.sleep(0.5)
-    output: dict[str, Any]
-    [output] = record["checkResources"]["outputs"]
+    outputs: list[dict[str, Any]] = record["checkResources"]["outputs"]
+    [output] = outputs
     return output
 
 
